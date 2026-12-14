@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import Optional, List
+from typing import Optional, List, Dict, Any
 from datetime import datetime
 
 class ExperimentCreate(BaseModel):
@@ -75,3 +75,11 @@ class ExperimentResponse(BaseModel):
     owner: str
     decision_learnings: Optional[str]
     created_at: str
+    statistics: Optional[Dict[str, Any]] = None
+
+class SampleSizeRequest(BaseModel):
+    baseline_rate_pct: float = Field(..., gt=0, lt=100, description="Current conversion rate, e.g. 65.8")
+    mde_relative_pct: float = Field(..., description="Minimum detectable relative lift, e.g. 10 for +10%")
+    alpha: float = Field(0.05, gt=0, lt=0.5)
+    power: float = Field(0.80, gt=0.5, lt=1)
+    weekly_traffic: Optional[int] = Field(None, ge=1, description="Applicants entering the test per week (both arms)")

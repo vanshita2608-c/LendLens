@@ -19,6 +19,7 @@ import {
   Check,
   RotateCcw
 } from 'lucide-react';
+import { flattenMetrics } from '@/lib/helpers';
 import Link from 'next/link';
 import { queryCopilot, getExperimentSuggestions } from '@/lib/api';
 
@@ -201,8 +202,18 @@ export default function CopilotPage() {
                   {/* Direct Answer Header with Copy button */}
                   <div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-100 relative">
                     <div className="flex items-center justify-between mb-1">
-                      <span className="text-xs font-bold text-indigo-900 uppercase tracking-wider">
+                      <span className="text-xs font-bold text-indigo-900 uppercase tracking-wider flex items-center gap-2">
                         Direct Executive Answer:
+                        <span
+                          className={`normal-case tracking-normal px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                            msg.response.engine === 'claude'
+                              ? 'bg-violet-50 text-violet-700 border-violet-200'
+                              : 'bg-slate-50 text-slate-600 border-slate-200'
+                          }`}
+                          title={msg.response.fallback_reason ? `Claude unavailable: ${msg.response.fallback_reason}` : undefined}
+                        >
+                          {msg.response.engine === 'claude' ? 'Claude · tool calling' : 'Offline templates'}
+                        </span>
                       </span>
                       <button
                         onClick={() => handleCopy(msg.id, `${msg.response.direct_answer}\n\nInterpretation:\n${msg.response.apm_interpretation || ''}`)}
@@ -234,8 +245,7 @@ export default function CopilotPage() {
                         Ground-Truth Measured Metrics:
                       </span>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                        {Object.entries(msg.response.supporting_metrics)
-                          .filter(([_, val]) => typeof val !== 'object')
+                        {flattenMetrics(msg.response.supporting_metrics)
                           .map(([key, val], idx) => (
                             <div key={idx} className="p-2.5 bg-slate-50 rounded-lg border border-slate-100">
                               <div className="text-slate-400 font-mono capitalize truncate">{key.replace(/_/g, ' ')}</div>
@@ -244,6 +254,22 @@ export default function CopilotPage() {
                           ))}
                       </div>
                     </div>
+                  )}
+
+                  {/* Tool trace (Claude engine): which analytics tools produced the numbers */}
+                  {msg.response.tool_calls?.length > 0 && (
+                    <details className="text-xs">
+                      <summary className="cursor-pointer text-slate-500 font-semibold">
+                        Analytics tools called ({msg.response.tool_calls.length})
+                      </summary>
+                      <ul className="mt-2 space-y-1 font-mono text-slate-600">
+                        {msg.response.tool_calls.map((t: any, i: number) => (
+                          <li key={i}>
+                            {t.tool}({Object.entries(t.input || {}).map(([k, v]) => `${k}=${String(v)}`).join(', ')})
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
                   )}
 
                   {/* APM Deep Interpretation */}

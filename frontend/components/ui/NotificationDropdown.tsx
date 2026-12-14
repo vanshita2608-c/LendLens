@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { 
   Bell, 
@@ -17,9 +17,14 @@ import {
   FlaskConical
 } from 'lucide-react';
 
+import { getAlerts } from '@/lib/api';
+import { timeAgo } from '@/lib/helpers';
+
+type Severity = 'critical' | 'warning' | 'info' | 'success';
+
 interface NotificationItem {
   id: string;
-  type: 'critical' | 'warning' | 'info' | 'success';
+  type: Severity;
   title: string;
   message: string;
   time: string;
@@ -29,52 +34,46 @@ interface NotificationItem {
   icon: any;
 }
 
-const INITIAL_NOTIFICATIONS: NotificationItem[] = [
-  {
-    id: 'notif-1',
-    type: 'critical',
-    title: 'PAR30 Delinquency Guardrail Warning',
-    message: 'Cohort 2026-M03 reached 3.8% PAR30, approaching the 4.0% risk committee limit.',
-    time: '12m ago',
-    read: false,
-    link: '/portfolio',
-    linkLabel: 'Inspect Loan Book',
-    icon: PieChart
-  },
-  {
-    id: 'notif-2',
-    type: 'warning',
-    title: 'Aggregator KYC Drop-off Elevated',
-    message: 'Drop-off at KYC step spiked to 26.4% (+4.2% vs organic). Document verification latency identified as friction driver.',
-    time: '45m ago',
-    read: false,
-    link: '/customer-journey',
-    linkLabel: 'Diagnose Drop-offs',
-    icon: GitMerge
-  },
-  {
-    id: 'notif-3',
-    type: 'success',
-    title: 'A/B Experiment Telemetry Available',
-    message: 'Instant KYC Verification test reached statistical significance with +18.4% observed conversion lift.',
-    time: '2h ago',
-    read: false,
-    link: '/experiments',
-    linkLabel: 'View Results',
-    icon: Lightbulb
-  },
-  {
-    id: 'notif-4',
-    type: 'info',
-    title: 'Strategy Lab Simulation Ready',
-    message: 'Automated KYC v2 simulation completed. Projected net contribution increase of ₹12.4 Lakhs.',
-    time: '4h ago',
-    read: true,
-    link: '/strategy-lab?view=comparison',
-    linkLabel: 'Compare Scenarios',
-    icon: FlaskConical
+interface ApiAlert {
+  id: string;
+  severity: Severity;
+  category: string;
+  title: string;
+  message: string;
+  link: string;
+  link_label: string;
+  created_at: string;
+}
+
+const CATEGORY_ICONS: Record<string, any> = {
+  portfolio: PieChart,
+  funnel: GitMerge,
+  channel: AlertTriangle,
+  experiment: Lightbulb,
+  scenario: FlaskConical,
+  system: AlertCircle,
+};
+
+const READ_KEY = 'lendlens.alerts.read';
+const DISMISSED_KEY = 'lendlens.alerts.dismissed';
+const REFRESH_MS = 60_000;
+
+function loadIdSet(key: string): Set<string> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    return new Set(JSON.parse(window.localStorage.getItem(key) || '[]'));
+  } catch {
+    return new Set();
   }
-];
+}
+
+function saveIdSet(key: string, ids: Set<string>) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(Array.from(ids)));
+  } catch {
+    /* storage full or blocked: read state just won't persist */
+  }
+}
 
 interface NotificationDropdownProps {
   isOpen: boolean;
@@ -87,8 +86,50 @@ export default function NotificationDropdown({
   onClose,
   onUnreadCountChange
 }: NotificationDropdownProps) {
-  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
+  const [alerts, setAlerts] = useState<ApiAlert[]>([]);
+  const [readIds, setReadIds] = useState<Set<string>>(new Set());
+  const [dismissedIds, setDismissedIds] = useState<Set<string>>(new Set());
+  const [thresholds, setThresholds] = useState<Record<string, number> | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      const data = await getAlerts();
+      setAlerts(data.alerts || []);
+      setThresholds(data.thresholds || null);
+      setError(null);
+    } catch {
+      setError('Could not reach the alerts service.');
+    }
+  }, []);
+
+  // Load persisted read/dismissed state, then poll for live alerts.
+  useEffect(() => {
+    setReadIds(loadIdSet(READ_KEY));
+    setDismissedIds(loadIdSet(DISMISSED_KEY));
+    refresh();
+    const timer = setInterval(refresh, REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [refresh]);
+
+  useEffect(() => {
+    if (isOpen) refresh();
+  }, [isOpen, refresh]);
+
+  const notifications: NotificationItem[] = alerts
+    .filter(a => !dismissedIds.has(a.id))
+    .map(a => ({
+      id: a.id,
+      type: a.severity,
+      title: a.title,
+      message: a.message,
+      time: timeAgo(a.created_at),
+      read: readIds.has(a.id),
+      link: a.link,
+      linkLabel: a.link_label,
+      icon: CATEGORY_ICONS[a.category] || Sparkles,
+    }));
 
   const unreadCount = notifications.filter(n => !n.read).length;
 
@@ -113,16 +154,26 @@ export default function NotificationDropdown({
     };
   }, [isOpen, onClose]);
 
-  const markAllAsRead = () => {
-    setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+  const updateRead = (ids: string[]) => {
+    setReadIds(prev => {
+      const next = new Set(prev);
+      ids.forEach(id => next.add(id));
+      saveIdSet(READ_KEY, next);
+      return next;
+    });
   };
 
-  const markAsRead = (id: string) => {
-    setNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n));
-  };
+  const markAllAsRead = () => updateRead(notifications.map(n => n.id));
+
+  const markAsRead = (id: string) => updateRead([id]);
 
   const clearAll = () => {
-    setNotifications([]);
+    setDismissedIds(prev => {
+      const next = new Set(prev);
+      notifications.forEach(n => next.add(n.id));
+      saveIdSet(DISMISSED_KEY, next);
+      return next;
+    });
   };
 
   if (!isOpen) return null;
@@ -169,6 +220,9 @@ export default function NotificationDropdown({
 
       {/* Notifications List */}
       <div className="max-h-[380px] overflow-y-auto divide-y divide-slate-100">
+        {error && (
+          <div className="p-3 text-xs text-rose-600 bg-rose-50 border-b border-rose-100">{error}</div>
+        )}
         {notifications.length > 0 ? (
           notifications.map((item) => {
             const Icon = item.icon;
@@ -247,7 +301,9 @@ export default function NotificationDropdown({
       {/* Footer */}
       <div className="p-2.5 border-t border-slate-100 bg-slate-50/50 text-center">
         <span className="text-[10px] text-slate-500 font-mono">
-          Thresholds: PAR30 &lt; 4.0% • KYC TAT &lt; 15m
+          {thresholds
+            ? `Live rules • Default < ${thresholds.default_critical_pct}% • Stage drop-off < ${thresholds.stage_dropoff_warning_pct}% • Channel PAR30 < ${thresholds.channel_par30_critical_pct}%`
+            : 'Live rules loading…'}
         </span>
       </div>
     </div>

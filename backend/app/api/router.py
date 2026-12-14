@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 from datetime import datetime, timezone
-from app.api.endpoints import dashboard, funnel, portfolio, credit, scenarios, copilot, experiments
+from app.api.endpoints import dashboard, funnel, portfolio, credit, scenarios, copilot, experiments, alerts
 
 api_router = APIRouter()
 
@@ -22,3 +22,4 @@ api_router.include_router(credit.router, prefix="/credit", tags=["Credit Intelli
 api_router.include_router(scenarios.router, prefix="/scenarios", tags=["Strategy Lab"])
 api_router.include_router(copilot.router, prefix="/copilot", tags=["AI Copilot"])
 api_router.include_router(experiments.router, prefix="/experiments", tags=["Product Experiments"])
+api_router.include_router(alerts.router, prefix="/alerts", tags=["Alerts"])

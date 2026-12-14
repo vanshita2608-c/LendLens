@@ -2,6 +2,7 @@ from typing import List, Optional, Dict, Any
 from sqlalchemy.orm import Session
 from app.models.experiment import Experiment
 from app.schemas.experiment import ExperimentCreate, ExperimentUpdate
+from app.services.ab_stats import two_proportion_test
 
 class ExperimentService:
     """
@@ -93,12 +94,21 @@ class ExperimentService:
         if any(k in update_data for k in ["reach_score", "impact_score", "confidence_score", "effort_score"]):
             exp.rice_priority_score = cls.calculate_rice_score(reach, impact, conf, effort)
 
-        # Calculate lift if control and treatment conversion are updated
-        if "control_conversion_rate" in update_data or "treatment_conversion_rate" in update_data:
-            ctrl = update_data.get("control_conversion_rate", exp.control_conversion_rate)
-            treat = update_data.get("treatment_conversion_rate", exp.treatment_conversion_rate)
-            if ctrl > 0:
-                update_data["observed_lift_pct"] = round(((treat - ctrl) / ctrl) * 100.0, 2)
+        # Results are derived, never typed in: lift and p-value come from the raw
+        # sample sizes and conversion rates whenever any of those change.
+        result_keys = ["sample_size_control", "sample_size_treatment",
+                       "control_conversion_rate", "treatment_conversion_rate"]
+        update_data.pop("p_value", None)
+        update_data.pop("observed_lift_pct", None)
+        if any(k in update_data for k in result_keys):
+            stats = two_proportion_test(
+                update_data.get("sample_size_control", exp.sample_size_control),
+                update_data.get("control_conversion_rate", exp.control_conversion_rate),
+                update_data.get("sample_size_treatment", exp.sample_size_treatment),
+                update_data.get("treatment_conversion_rate", exp.treatment_conversion_rate),
+            )
+            update_data["p_value"] = stats["p_value"] if stats else None
+            update_data["observed_lift_pct"] = (stats["relative_lift_pct"] or 0.0) if stats else 0.0
 
         for key, value in update_data.items():
             setattr(exp, key, value)
@@ -139,11 +149,9 @@ class ExperimentService:
                 "sample_size_treatment": 1600,
                 "control_conversion_rate": 65.8,
                 "treatment_conversion_rate": 78.4,
-                "observed_lift_pct": 19.15,
-                "p_value": 0.0012,
                 "experiment_status": "Completed",
                 "owner": "Kavya Patel (APM)",
-                "decision_learnings": "Statistically significant win (p < 0.01). Rolled out to 100% of mobile web applicants. Generated +₹1.4 Cr in incremental disbursed principal."
+                "decision_learnings": "Statistically significant win (two-proportion z-test, p < 0.001). Rolled out to 100% of mobile web applicants. Generated +₹1.4 Cr in incremental disbursed principal."
             },
             {
                 "experiment_name": "EXP-02: Pre-Bureau Income Estimation Slider",
@@ -162,8 +170,6 @@ class ExperimentService:
                 "sample_size_treatment": 1250,
                 "control_conversion_rate": 81.2,
                 "treatment_conversion_rate": 88.5,
-                "observed_lift_pct": 8.99,
-                "p_value": 0.034,
                 "experiment_status": "Running",
                 "owner": "Rohan Mehta (Product Lead)",
                 "decision_learnings": "Early telemetry shows positive lift across mobile users. Awaiting full 30-day default seasoning."
@@ -185,8 +191,6 @@ class ExperimentService:
                 "sample_size_treatment": 0,
                 "control_conversion_rate": 0.0,
                 "treatment_conversion_rate": 0.0,
-                "observed_lift_pct": 0.0,
-                "p_value": None,
                 "experiment_status": "Planned",
                 "owner": "Priya Sharma (Risk Analytics)",
                 "decision_learnings": "Simulated in Strategy Lab. Pending Credit Committee sign-off."
@@ -208,8 +212,6 @@ class ExperimentService:
                 "sample_size_treatment": 0,
                 "control_conversion_rate": 0.0,
                 "treatment_conversion_rate": 0.0,
-                "observed_lift_pct": 0.0,
-                "p_value": None,
                 "experiment_status": "Draft",
                 "owner": "Kavya Patel (APM)",
                 "decision_learnings": "Technical feasibility review underway with third-party aggregator API teams."
@@ -222,6 +224,10 @@ class ExperimentService:
                 impact=s["impact_score"],
                 confidence=s["confidence_score"],
                 effort=s["effort_score"]
+            )
+            stats = two_proportion_test(
+                s["sample_size_control"], s["control_conversion_rate"],
+                s["sample_size_treatment"], s["treatment_conversion_rate"],
             )
             exp = Experiment(
                 experiment_name=s["experiment_name"],
@@ -241,8 +247,8 @@ class ExperimentService:
                 sample_size_treatment=s["sample_size_treatment"],
                 control_conversion_rate=s["control_conversion_rate"],
                 treatment_conversion_rate=s["treatment_conversion_rate"],
-                observed_lift_pct=s["observed_lift_pct"],
-                p_value=s["p_value"],
+                observed_lift_pct=(stats["relative_lift_pct"] or 0.0) if stats else 0.0,
+                p_value=stats["p_value"] if stats else None,
                 experiment_status=s["experiment_status"],
                 owner=s["owner"],
                 decision_learnings=s["decision_learnings"]

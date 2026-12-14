@@ -1,7 +1,11 @@
-import os
+import logging
 from typing import Dict, Any, List, Optional
 from sqlalchemy.orm import Session
 from app.copilot.tools import ControlledAnalyticsToolkit
+from app.core.config import settings
+from app.services.ab_stats import required_sample_size_per_arm
+
+logger = logging.getLogger(__name__)
 
 class ProductCopilotService:
     """
@@ -10,11 +14,38 @@ class ProductCopilotService:
     """
 
     @classmethod
+    def _use_claude(cls) -> bool:
+        mode = settings.COPILOT_MODE.lower()
+        if mode == "deterministic":
+            return False
+        if mode == "claude":
+            return True
+        return bool(settings.ANTHROPIC_API_KEY)
+
+    @classmethod
     def process_query(cls, db: Session, query: str) -> Dict[str, Any]:
+        fallback_reason = None
+        if cls._use_claude():
+            try:
+                from app.copilot.llm_agent import answer_with_claude
+                return answer_with_claude(db, query)
+            except Exception as e:  # any failure degrades to the offline templates
+                logger.warning("Claude Copilot unavailable, using deterministic engine: %s", e)
+                fallback_reason = str(e)
+
+        result = cls._process_query_deterministic(db, query)
+        result["engine"] = "deterministic"
+        result["tool_calls"] = []
+        if fallback_reason:
+            result["fallback_reason"] = fallback_reason
+        return result
+
+    @classmethod
+    def _process_query_deterministic(cls, db: Session, query: str) -> Dict[str, Any]:
         q_lower = query.lower().strip()
 
         # 1. Acquisition Channel Performance
-        if any(w in q_lower for w in ["channel", "acquisition", "cac", "partner", "aggregator"]):
+        if any(w in q_lower for w in ["channel", "acquisition", "cac", "partner", "organic", "search", "aggregator"]):
             channel_data = ControlledAnalyticsToolkit.get_channel_metrics(db)
             highest_conv = max(channel_data, key=lambda c: c["conversion_pct"]) if channel_data else {}
             lowest_conv = min(channel_data, key=lambda c: c["conversion_pct"]) if channel_data else {}
@@ -73,36 +104,6 @@ class ProductCopilotService:
                 ),
                 "limitations": "Observed drop-off rates represent correlational user exits and do not definitively isolate browser crashes from intentional user drop-offs.",
                 "recommended_next_step": "Run an A/B test in the Strategy Lab evaluating automated DigiLocker verification to reduce verification TAT."
-            }
-
-        # 2. Acquisition Channel Performance
-        elif any(w in q_lower for w in ["channel", "acquisition", "cac", "partner", "organic", "search", "aggregator"]):
-            channel_data = ControlledAnalyticsToolkit.get_channel_metrics(db)
-            highest_conv = max(channel_data, key=lambda c: c["conversion_pct"]) if channel_data else {}
-            lowest_conv = min(channel_data, key=lambda c: c["conversion_pct"]) if channel_data else {}
-
-            return {
-                "query": query,
-                "intent": "channel_unit_economics",
-                "direct_answer": (
-                    f"Partner Referral and Organic channels deliver the highest conversion efficiency ({highest_conv.get('conversion_pct', 0)}%), "
-                    f"while Aggregators experience the lowest completion ({lowest_conv.get('conversion_pct', 0)}%) alongside higher unit CAC."
-                ),
-                "supporting_metrics": {
-                    "top_channel": highest_conv.get("channel"),
-                    "top_channel_conversion": f"{highest_conv.get('conversion_pct', 0)}%",
-                    "lowest_channel": lowest_conv.get("channel"),
-                    "lowest_channel_conversion": f"{lowest_conv.get('conversion_pct', 0)}%",
-                    "channel_breakdown": channel_data
-                },
-                "time_period": "Active origination window",
-                "sample_size": "Complete application portfolio",
-                "apm_interpretation": (
-                    "Aggregator leads have lower intent and higher price sensitivity, shopping across multiple digital lenders simultaneously. "
-                    "Organic borrowers demonstrate higher brand trust and document readiness."
-                ),
-                "limitations": "Channel CAC represents blended historical allocations and excludes offline attribution lag.",
-                "recommended_next_step": "Use Strategy Lab Category D to simulate reallocating 15% aggregator budget into Partner Referrals."
             }
 
         # 3. Credit Risk Model & Machine Learning
@@ -198,10 +199,18 @@ class ProductCopilotService:
         funnel_data = ControlledAnalyticsToolkit.get_funnel_metrics(db)
         stage = target_area if target_area else funnel_data["highest_dropoff_stage"]
 
+        baseline = funnel_data["highest_dropoff_conversion_pct"]
+        try:
+            sizing = required_sample_size_per_arm(baseline, 15.0)
+            sample_text = (f"{sizing['sample_size_per_arm']:,} applicants per variant to detect +15% relative lift "
+                           f"from a {baseline}% baseline (95% confidence, 80% power)")
+        except ValueError:
+            sample_text = "Baseline too close to 100% to size a +15% relative lift; pick a smaller MDE."
+
         return {
             "experiment_name": f"EXP-{stage.upper().replace(' ', '_')}-AUTO-VERIFY",
-            "problem_statement": f"Applicants experience high drop-off ({funnel_data['highest_dropoff_conversion_pct']}%) during {stage}.",
-            "hypothesis": f"Replacing manual form inputs with automated DigiLocker & Account Aggregator API verification will improve completion by +15%.",
+            "problem_statement": f"Applicants experience high drop-off ({round(100 - funnel_data['highest_dropoff_conversion_pct'], 2)}%) during {stage}.",
+            "hypothesis": f"Replacing manual form inputs with automated DigiLocker & Account Aggregator API verification will improve completion by +15% (relative).",
             "target_segment": "All applicants on mobile web",
             "control_group": "Existing multi-step document upload flow",
             "treatment_group": "Instant 1-click DigiLocker consent and bank statement fetch",
@@ -212,6 +221,6 @@ class ProductCopilotService:
                 "Stage TAT < 3.0 minutes"
             ],
             "recommended_duration_weeks": 4,
-            "required_sample_size": "2,000 applicants per variant (95% confidence, 80% statistical power)",
+            "required_sample_size": sample_text,
             "status": "Ready for Review"
         }

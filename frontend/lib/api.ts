@@ -211,3 +211,21 @@ export async function deleteExperiment(experimentId: number) {
     method: 'DELETE',
   });
 }
+
+export async function calculateSampleSize(payload: {
+  baseline_rate_pct: number;
+  mde_relative_pct: number;
+  alpha?: number;
+  power?: number;
+  weekly_traffic?: number;
+}) {
+  return fetchApi<any>('/api/experiments/sample-size', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+// 8. Live Alerts
+export async function getAlerts() {
+  return fetchApi<any>('/api/alerts');
+}

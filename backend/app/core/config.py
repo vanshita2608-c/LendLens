@@ -30,6 +30,11 @@ class Settings(BaseSettings):
     # AI / LLM Configuration (Optional with deterministic fallback)
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
     ANTHROPIC_API_KEY: str = os.getenv("ANTHROPIC_API_KEY", "")
+    # Copilot engine: "auto" uses Claude when ANTHROPIC_API_KEY is set, else the
+    # deterministic templates; "claude" always tries Claude (falls back on error);
+    # "deterministic" never calls an LLM.
+    COPILOT_MODE: str = os.getenv("COPILOT_MODE", "auto")
+    COPILOT_MODEL: str = os.getenv("COPILOT_MODEL", "claude-opus-5-5")
     
     model_config = SettingsConfigDict(
         case_sensitive=True,

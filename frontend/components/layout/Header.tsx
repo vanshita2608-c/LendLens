@@ -45,7 +45,7 @@ export default function Header() {
   const pathname = usePathname();
   const [guideOpen, setGuideOpen] = useState(false);
   const [notifsOpen, setNotifsOpen] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(3);
+  const [unreadCount, setUnreadCount] = useState(0);
 
   const current = TITLE_MAP[pathname] || {
     title: 'Digital Lending Platform',

@@ -26,6 +26,8 @@ import {
 } from 'lucide-react';
 import { getExperiments, createExperiment, deleteExperiment } from '@/lib/api';
 import { formatNumber, formatPercent } from '@/lib/formatters';
+import AbStatsPanel from '@/components/experiments/AbStatsPanel';
+import SampleSizeCalculator from '@/components/experiments/SampleSizeCalculator';
 
 export default function ExperimentsPage() {
   const [experiments, setExperiments] = useState<any[]>([]);
@@ -538,6 +540,8 @@ export default function ExperimentsPage() {
         </div>
       )}
 
+      <SampleSizeCalculator />
+
       {/* VIEW MODE 2: STANDARD BACKLOG CARDS */}
       {viewMode === 'cards' && (
         <div className="space-y-4">
@@ -615,9 +619,9 @@ export default function ExperimentsPage() {
                     <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
                       <div className="flex items-center justify-between text-xs font-bold text-slate-900">
                         <span>Observed A/B Test Results</span>
-                        {exp.observed_lift_pct > 0 && (
-                          <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono">
-                            +{exp.observed_lift_pct}% Lift
+                        {exp.observed_lift_pct !== 0 && (
+                          <span className={`px-2 py-0.5 rounded border font-mono ${exp.observed_lift_pct > 0 ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-rose-100 text-rose-800 border-rose-300'}`}>
+                            {exp.observed_lift_pct > 0 ? '+' : ''}{exp.observed_lift_pct}% Lift
                           </span>
                         )}
                       </div>
@@ -643,6 +647,8 @@ export default function ExperimentsPage() {
                           </div>
                         </div>
                       </div>
+
+                      {exp.statistics && <AbStatsPanel stats={exp.statistics} />}
 
                       {exp.decision_learnings && (
                         <div className="text-xs text-slate-600 bg-white p-3 rounded-lg border border-slate-200">

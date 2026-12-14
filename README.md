@@ -5,7 +5,7 @@
 [![Python: 3.10+](https://img.shields.io/badge/Python-3.10%2B-brightgreen.svg)](https://www.python.org/)
 [![FastAPI: 0.110+](https://img.shields.io/badge/FastAPI-0.110%2B-009688.svg)](https://fastapi.tiangolo.com/)
 [![Next.js: 14](https://img.shields.io/badge/Next.js-14.1-black.svg)](https://nextjs.org/)
-[![Tests: 68 Passed](https://img.shields.io/badge/Tests-68%20Passed-success.svg)](backend/tests/)
+[![CI](https://github.com/vanshita2608-c/LendLens/actions/workflows/ci.yml/badge.svg)](.github/workflows/ci.yml)
 
 ---
 
@@ -137,7 +137,7 @@ Instead of guessing, PMs can run 4 types of simulations:
   - *"Which acquisition channels have the lowest conversion rates?"*
   - *"What are the limitations of our credit-risk model?"*
   - *"Suggest an experiment to improve KYC completion."*
-- **100% Deterministic & Zero Hallucinations**: Most AI chatbots make up numbers or run dangerous random SQL code. LendLens uses a **Controlled Analytics Toolkit**—the AI can only call strict, pre-built Python analytics methods. If no OpenAI key is provided, it automatically uses built-in smart APM templates that work completely offline!
+- **Grounded Answers, No Free-Form SQL**: Most AI chatbots make up numbers or run dangerous random SQL code. LendLens uses a **Controlled Analytics Toolkit**: with an `ANTHROPIC_API_KEY` set, Claude decides which of the strict, read-only analytics tools to call and writes the answer, but every number shown under the metrics comes straight from a tool output, and the answer card lists exactly which tools ran. Without a key (or if the API is unreachable), it automatically falls back to built-in APM templates that work completely offline. Set `COPILOT_MODE=deterministic` to force offline mode.
 - **Features**: Copy answer with one click, suggested query chips, and reset conversation button.
 
 ---
@@ -151,13 +151,14 @@ Instead of guessing, PMs can run 4 types of simulations:
   - **Big Bets** (High Impact, High Effort) $\to$ *Plan carefully for the next quarter.*
   - **Incremental** (Low Impact, Low Effort) $\to$ *Fill spare developer time.*
   - **Deprioritize** (Low Impact, High Effort) $\to$ *Avoid wasting engineering hours.*
-- **A/B Test Telemetry**: For active tests, track sample size, conversion lift between Control vs Treatment, and statistical significance.
+- **A/B Test Statistics (computed, not typed in)**: For running and completed tests, LendLens runs a two-proportion z-test on the raw sample sizes and conversion rates and shows the p-value, 95% confidence interval, observed power and a verdict. P-values sent by the client are ignored.
+- **Sample Size Planner**: Enter a baseline conversion rate, the smallest lift you care about and weekly traffic to get the users needed per arm and how many weeks the test must run.
 
 ---
 
 ### 8. 🛡️ APM Playbook & Live Notification Center (Top Header)
 - **Playbook Modal (`Playbook` button)**: An interactive cheatsheet accessible from any screen explaining the 7-step APM loop, FinTech formulas, and safety principles.
-- **Live Alert Center (`Bell` button)**: Shows real-time portfolio warnings (like PAR30 delinquency crossing 3.8% or KYC drop-off spiking in aggregator channels) so PMs never miss critical issues.
+- **Live Alert Center (`Bell` button)**: A rule engine (`GET /api/alerts`) checks live data against thresholds (default share, early delinquency, worst vintage, biggest funnel leak, under-performing channels, experiments ready to call) and refreshes every minute. Read and dismissed state is remembered in the browser.
 
 ---
 
@@ -255,12 +256,15 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-3. Seed the synthetic database (creates 10,000 records in `lendlens.db`):
+3. Seed the synthetic database (creates 10,000 records in `lendlens.db` at the project root):
 ```bash
-python -m app.db.seed_data
+(cd .. && PYTHONPATH=backend:. python -m data.generation.seed_data)
 ```
+*Add `--count 1000` for a faster, smaller dataset.*
 
-4. Launch the FastAPI server:
+4. *(Optional)* Turn on the Claude-powered Copilot by setting `ANTHROPIC_API_KEY` in `backend/.env`. Without it the Copilot uses offline templates.
+
+5. Launch the FastAPI server:
 ```bash
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
@@ -301,18 +305,19 @@ LendLens includes an automated test suite verifying everything from mathematical
 PYTHONPATH=backend backend/venv/bin/pytest backend/tests/ -v
 ```
 
-### ✅ Results: 68/68 Tests Passed
+### ✅ Results: 85/85 Backend Tests Passed
 - **Math & Financial Formulas**: Verifies ECL calculations, zero-division boundaries, and amortization conservation.
 - **Simulators**: Verifies funnel propagation, risk cutoff shifts, and channel reallocation.
 - **Machine Learning**: Verifies feature extraction, temporal out-of-time splits, and model prediction.
-- **Copilot**: Verifies parameterized tool execution, SQL safety, and deterministic fallback.
+- **Copilot**: Verifies parameterized tool execution, the Claude tool-calling loop (with a fake client, so no API calls), unknown-tool rejection, refusal handling and deterministic fallback.
+- **A/B Statistics & Alerts**: Checks z-test p-values and sample sizes against reference values, and verifies alert rules, ordering and graceful degradation.
 - **End-to-End Workflow**: Tests the complete 7-step APM user journey from dashboard diagnosis to decision brief generation.
 
 ```bash
-# Run frontend production typecheck and build
-cd frontend && npm run build
+# Run frontend typecheck, unit tests (Vitest) and production build
+cd frontend && npm run typecheck && npm test && npm run build
 ```
-*Validates 0 TypeScript errors and static generation of all 12 routes.*
+*GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs all of this on every push and pull request, against a freshly seeded database.*
 
 ---
 
