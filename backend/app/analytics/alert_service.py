@@ -17,6 +17,7 @@ from app.analytics.funnel_service import FunnelAnalyticsService
 from app.models.experiment import Experiment
 from app.models.scenario import Scenario
 from app.services.ab_stats import two_proportion_test
+from app.analytics.fairness_service import FairnessService
 
 # Thresholds (percent). Kept in one place so they can be tuned or surfaced in Settings.
 THRESHOLDS = {
@@ -58,7 +59,8 @@ class AlertService:
     def get_alerts(cls, db: Session) -> Dict[str, Any]:
         alerts: List[Dict[str, Any]] = []
         for rule in (cls._portfolio_rules, cls._vintage_rules, cls._funnel_rules,
-                     cls._channel_rules, cls._experiment_rules, cls._scenario_rules):
+                     cls._channel_rules, cls._fairness_rules, cls._experiment_rules,
+                     cls._scenario_rules):
             try:
                 alerts.extend(rule(db))
             except Exception as e:  # one broken rule must not blank the whole bell
@@ -163,6 +165,23 @@ class AlertService:
                 "/portfolio", "Inspect loan book", w["par30_delinquency_rate_pct"], t["channel_par30_critical_pct"],
             ))
         return out
+
+    @staticmethod
+    def _fairness_rules(db: Session) -> List[Dict[str, Any]]:
+        report = FairnessService.get_report(db, "customer_segment")
+        flagged = [f for f in report["findings"]
+                   if f["metric"] == "adverse_impact_ratio" and f["severity"] == "critical"]
+        if not flagged:
+            return []
+        worst = min(flagged, key=lambda f: f["value"])
+        others = f" {len(flagged) - 1} other segment(s) are also below 0.80." if len(flagged) > 1 else ""
+        return [_alert(
+            "fairness-approval-parity", "warning", "fairness",
+            f"Approval gap for {worst['group']}",
+            f"{worst['group']} applicants are approved at {worst['value']:.2f}× the rate of "
+            f"{report['reference_group']} (four-fifths line: 0.80).{others}",
+            "/fairness", "Open fairness audit", worst["value"], 0.8,
+        )]
 
     @staticmethod
     def _experiment_rules(db: Session) -> List[Dict[str, Any]]:

@@ -253,3 +253,9 @@ export async function calculateSampleSize(payload: {
 export async function getAlerts() {
   return fetchApi<any>('/api/alerts');
 }
+
+// 9. Fairness Audit
+export async function getFairnessReport(dimension: string = 'customer_segment', threshold: number = 0.5) {
+  const q = new URLSearchParams({ dimension, threshold: String(threshold) });
+  return fetchApi<any>(`/api/fairness?${q.toString()}`);
+}

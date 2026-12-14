@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { 
+  Scale,
   LayoutDashboard, 
   GitMerge, 
   ShieldCheck, 
@@ -26,6 +27,7 @@ const NAV_ITEMS = [
     icon: FlaskConical,
     badge: 'Core'
   },
+  { name: 'Fairness Audit', href: '/fairness', icon: Scale },
   { name: 'AI Product Copilot', href: '/copilot', icon: Sparkles },
   { name: 'Product Experiments', href: '/experiments', icon: Lightbulb },
   { name: 'Settings', href: '/settings', icon: Settings },

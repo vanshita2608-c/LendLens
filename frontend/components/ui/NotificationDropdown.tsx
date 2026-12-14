@@ -14,7 +14,8 @@ import {
   GitMerge,
   PieChart,
   Lightbulb,
-  FlaskConical
+  FlaskConical,
+  Scale
 } from 'lucide-react';
 
 import { getAlerts } from '@/lib/api';
@@ -51,6 +52,7 @@ const CATEGORY_ICONS: Record<string, any> = {
   channel: AlertTriangle,
   experiment: Lightbulb,
   scenario: FlaskConical,
+  fairness: Scale,
   system: AlertCircle,
 };
 
