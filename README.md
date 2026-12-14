@@ -296,6 +296,32 @@ npm run dev
 
 ---
 
+## 🌐 Deploy a Free Live Demo
+
+The backend runs on **Render** (free Docker web service) and the frontend on **Vercel** (free Hobby plan). Both sign in with GitHub, and no paid database is needed: the backend image ships with a seeded SQLite database.
+
+### 1. Backend on Render
+1. In the [Render dashboard](https://dashboard.render.com), choose **New → Blueprint** and pick this repository. Render reads [`render.yaml`](render.yaml) and creates the `lendlens-api` service.
+2. Wait for the first deploy (about 5 minutes), then open `https://<your-service>.onrender.com/api/health`. It should return `"status": "ok"`.
+
+### 2. Frontend on Vercel
+1. In [Vercel](https://vercel.com/new), import this repository and set **Root Directory** to `frontend`.
+2. Add the environment variable `BACKEND_URL` = `https://<your-service>.onrender.com`.
+3. Deploy. The browser only ever calls `/api/*` on the Vercel domain, and Next.js forwards those calls to Render, so no CORS setup is needed.
+
+### Things to know about the free demo
+- **Cold starts**: Render's free tier sleeps after 15 minutes without traffic. The first visit after that takes about a minute while it wakes up; the frontend retries automatically instead of showing an error.
+- **Self-resetting data**: experiments and scenarios that visitors create are lost on every deploy or restart, so the demo always returns to a clean state.
+- **Copilot cost**: the blueprint sets `COPILOT_MODE=deterministic`, so the public demo never calls a paid API. To show the Claude-powered Copilot, set `COPILOT_MODE=auto` and `ANTHROPIC_API_KEY` in Render. Every visitor's question will then be billed to your key.
+
+### Run the whole stack with Docker (PostgreSQL)
+```bash
+docker compose up --build
+```
+Opens on [http://localhost:3000](http://localhost:3000). The backend seeds PostgreSQL on first boot and reuses the data afterwards.
+
+---
+
 ## 🧪 Testing Suite (100% Passing)
 
 LendLens includes an automated test suite verifying everything from mathematical formulas to end-to-end user workflows:

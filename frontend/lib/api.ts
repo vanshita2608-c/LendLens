@@ -2,28 +2,52 @@
  * LendLens Typed Frontend API Client
  */
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || '';
+// Same-origin by default: next.config.js proxies /api/* to the backend.
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE || '';
+
+// A free-tier backend can take ~30-60s to wake from sleep. Retry gateway errors
+// and network failures with backoff instead of failing the first page load.
+const RETRY_DELAYS_MS = [2000, 5000, 10000, 15000];
+const RETRYABLE_STATUS = new Set([502, 503, 504]);
+
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 export async function fetchApi<T>(endpoint: string, options?: RequestInit): Promise<T> {
   const url = `${API_BASE}${endpoint}`;
-  try {
-    const res = await fetch(url, {
-      ...options,
-      headers: {
-        'Content-Type': 'application/json',
-        ...options?.headers,
-      },
-      cache: 'no-store',
-    });
+  const method = (options?.method || 'GET').toUpperCase();
+  // Only retry requests that are safe to repeat.
+  const delays = method === 'GET' ? RETRY_DELAYS_MS : [];
 
-    if (!res.ok) {
-      throw new Error(`API Error: ${res.status} ${res.statusText}`);
+  for (let attempt = 0; ; attempt++) {
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        ...options,
+        headers: {
+          'Content-Type': 'application/json',
+          ...options?.headers,
+        },
+        cache: 'no-store',
+      });
+    } catch (error) {
+      if (attempt < delays.length) {
+        await sleep(delays[attempt]);
+        continue;
+      }
+      console.error(`Failed to fetch from ${endpoint}:`, error);
+      throw error;
     }
 
+    if (RETRYABLE_STATUS.has(res.status) && attempt < delays.length) {
+      await sleep(delays[attempt]);
+      continue;
+    }
+    if (!res.ok) {
+      const error = new Error(`API Error: ${res.status} ${res.statusText}`);
+      console.error(`Failed to fetch from ${endpoint}:`, error);
+      throw error;
+    }
     return await res.json();
-  } catch (error) {
-    console.error(`Failed to fetch from ${endpoint}:`, error);
-    throw error;
   }
 }
 

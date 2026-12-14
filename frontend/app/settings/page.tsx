@@ -119,13 +119,13 @@ export default function SettingsPage() {
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
               <tr>
-                <td className="py-3 px-4 font-mono font-bold text-slate-800">NEXT_PUBLIC_API_URL</td>
-                <td className="py-3 px-4 font-mono text-indigo-700">http://localhost:8000</td>
-                <td className="py-3 px-4 text-slate-600">FastAPI backend gateway routing</td>
+                <td className="py-3 px-4 font-mono font-bold text-slate-800">BACKEND_URL</td>
+                <td className="py-3 px-4 font-mono text-indigo-700">default http://localhost:8000</td>
+                <td className="py-3 px-4 text-slate-600">FastAPI backend; the browser calls /api/* and Next.js proxies it here</td>
               </tr>
               <tr>
                 <td className="py-3 px-4 font-mono font-bold text-slate-800">DATABASE_URL</td>
-                <td className="py-3 px-4 font-mono text-slate-800">sqlite:///./lendlens.db</td>
+                <td className="py-3 px-4 font-mono text-slate-800">default sqlite:///lendlens.db</td>
                 <td className="py-3 px-4 text-slate-600">Local development SQLite / Managed PostgreSQL</td>
               </tr>
               <tr>

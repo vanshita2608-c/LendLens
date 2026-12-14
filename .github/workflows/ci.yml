@@ -48,3 +48,18 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  docker:
+    name: Backend image smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image Render deploys
+        run: docker build -f backend/Dockerfile --build-arg SEED_COUNT=1000 -t lendlens-api .
+      - name: Start it the way Render does and check the API
+        run: |
+          docker run -d --name api -e PORT=10000 -e COPILOT_MODE=deterministic -p 10000:10000 lendlens-api
+          for i in $(seq 1 60); do curl -sf localhost:10000/api/health && break; sleep 1; done
+          for path in /api/health /api/dashboard/summary /api/alerts /api/credit/model-metrics; do
+            curl -sf -o /dev/null "localhost:10000$path" || { docker logs api; echo "FAILED $path"; exit 1; }
+          done

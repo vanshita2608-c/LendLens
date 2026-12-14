@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   db:
     image: postgres:16-alpine
@@ -21,30 +19,30 @@ services:
 
   backend:
     build:
-      context: ./backend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: backend/Dockerfile
     container_name: lendlens-backend
     restart: always
     environment:
+      # Seeded on first boot by backend/docker-entrypoint.sh if the database is empty.
       - DATABASE_URL=postgresql://lendlens_user:lendlens_password@db:5432/lendlens_db
-      - ENVIRONMENT=production
+      - COPILOT_MODE=${COPILOT_MODE:-auto}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
     ports:
       - "8000:8000"
     depends_on:
       db:
         condition: service_healthy
-    volumes:
-      - ./backend:/app
-      - /app/venv
 
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        # Server-side proxy target, resolved inside the compose network.
+        BACKEND_URL: http://backend:8000
     container_name: lendlens-frontend
     restart: always
-    environment:
-      - NEXT_PUBLIC_API_URL=http://backend:8000
     ports:
       - "3000:3000"
     depends_on:
