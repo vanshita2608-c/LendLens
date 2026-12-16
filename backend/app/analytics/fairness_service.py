@@ -16,6 +16,7 @@ Honest scope: the synthetic data has no protected attributes (gender, age, relig
 caste, disability). The groups audited here are product segments that can act as
 proxies for vulnerable borrowers; this is not a protected-class audit.
 """
+import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -49,6 +50,7 @@ THRESHOLDS = {
 
 _CACHE_TTL_SECONDS = 300
 _cache: Dict[str, Tuple[float, pd.DataFrame]] = {}
+_cache_lock = threading.Lock()
 
 
 def clear_cache() -> None:
@@ -56,6 +58,12 @@ def clear_cache() -> None:
 
 
 def _load_frame(db: Session) -> pd.DataFrame:
+    """Cached frame. The lock makes simultaneous requests share one build instead of each running it."""
+    with _cache_lock:
+        return _build_frame(db)
+
+
+def _build_frame(db: Session) -> pd.DataFrame:
     """One row per assessed application with group attributes, decision, pricing and outcome."""
     cached = _cache.get("frame")
     if cached and time.time() - cached[0] < _CACHE_TTL_SECONDS:

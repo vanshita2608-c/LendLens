@@ -68,17 +68,26 @@ class DashboardAnalyticsService:
         disbursal_conversion_rate = (disbursed / started * 100.0) if started > 0 else 0.0
 
         # Disbursal loan financial metrics
-        loans_query = db.query(Loan).join(LoanApplication).join(Customer)
-        if start_date:
-            loans_query = loans_query.filter(LoanApplication.created_at >= start_date)
-        if end_date:
-            loans_query = loans_query.filter(LoanApplication.created_at <= end_date)
-        if channel and channel != "All":
-            loans_query = loans_query.filter(LoanApplication.acquisition_channel == channel)
-        if segment and segment != "All":
-            loans_query = loans_query.filter(Customer.customer_segment == segment)
+        def apply_filters(query):
+            if start_date:
+                query = query.filter(LoanApplication.created_at >= start_date)
+            if end_date:
+                query = query.filter(LoanApplication.created_at <= end_date)
+            if channel and channel != "All":
+                query = query.filter(LoanApplication.acquisition_channel == channel)
+            if segment and segment != "All":
+                query = query.filter(Customer.customer_segment == segment)
+            return query
 
-        loans = loans_query.all()
+        loans = apply_filters(
+            db.query(
+                Loan.principal_amount, Loan.outstanding_principal, Loan.loan_status,
+                CreditAssessment.predicted_probability_of_default.label("pd"),
+            )
+            .join(LoanApplication, Loan.application_id == LoanApplication.id)
+            .join(Customer, LoanApplication.customer_id == Customer.id)
+            .outerjoin(CreditAssessment, CreditAssessment.application_id == LoanApplication.id)
+        ).all()
         total_disbursed_amount = sum(l.principal_amount for l in loans)
         total_outstanding_amount = sum(l.outstanding_principal for l in loans)
         avg_loan_amount = (total_disbursed_amount / len(loans)) if loans else 0.0
@@ -92,26 +101,22 @@ class DashboardAnalyticsService:
         # Expected Credit Loss (ECL = PD * LGD * EAD)
         # Standard retail banking assumption: LGD = 45% (Loss Given Default for unsecured personal lending)
         lgd = 0.45
-        ecl_total = 0.0
-        
-        # Join with credit assessment to get predicted PD
-        for l in loans:
-            if l.application and l.application.credit_assessment:
-                pd = l.application.credit_assessment.predicted_probability_of_default
-                ead = l.outstanding_principal # Exposure at Default
-                ecl_total += (pd * lgd * ead)
+        ecl_total = sum(l.pd * lgd * l.outstanding_principal for l in loans if l.pd is not None)
 
         # Median Turnaround Time (TAT) in seconds from started to disbursed
-        tat_durations = []
-        for l in loans:
-            if l.application and l.application.events:
-                evs = l.application.events
-                started_ev = next((e for e in evs if e.stage_name == "APPLICATION_STARTED"), None)
-                disbursed_ev = next((e for e in evs if e.stage_name == "LOAN_DISBURSED"), None)
-                if started_ev and disbursed_ev:
-                    diff = (disbursed_ev.event_timestamp - started_ev.event_timestamp).total_seconds()
-                    if diff > 0:
-                        tat_durations.append(diff)
+        events = apply_filters(
+            db.query(ApplicationEvent.application_id, ApplicationEvent.stage_name, ApplicationEvent.event_timestamp)
+            .join(LoanApplication, ApplicationEvent.application_id == LoanApplication.id)
+            .join(Customer, LoanApplication.customer_id == Customer.id)
+            .join(Loan, Loan.application_id == LoanApplication.id)
+            .filter(ApplicationEvent.stage_name.in_(["APPLICATION_STARTED", "LOAN_DISBURSED"]))
+        ).all()
+        started_at = {e.application_id: e.event_timestamp for e in events if e.stage_name == "APPLICATION_STARTED"}
+        tat_durations = [
+            seconds for e in events
+            if e.stage_name == "LOAN_DISBURSED" and e.application_id in started_at
+            and (seconds := (e.event_timestamp - started_at[e.application_id]).total_seconds()) > 0
+        ]
 
         median_tat_hours = round(float(np.median(tat_durations)) / 3600.0, 2) if tat_durations else 0.0
 

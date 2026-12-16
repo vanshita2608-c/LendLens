@@ -28,7 +28,9 @@ class RiskSensitivitySimulator:
         loss_given_default_pct: float = 45.0
     ) -> Dict[str, Any]:
         # Fetch all assessed applications
-        query = db.query(CreditAssessment, LoanApplication, Customer).join(
+        query = db.query(
+            CreditAssessment.predicted_probability_of_default.label("pd"), LoanApplication.requested_amount
+        ).join(
             LoanApplication, CreditAssessment.application_id == LoanApplication.id
         ).join(
             Customer, LoanApplication.customer_id == Customer.id
@@ -46,8 +48,8 @@ class RiskSensitivitySimulator:
         band_distribution = []
         for band in cls.RISK_BANDS:
             count = sum(
-                1 for ca, app, cust in assessed_records 
-                if band["min_pd"] <= ca.predicted_probability_of_default < band["max_pd"]
+                1 for r in assessed_records 
+                if band["min_pd"] <= r.pd < band["max_pd"]
             )
             band_distribution.append({
                 "band_key": band["key"],
@@ -58,38 +60,38 @@ class RiskSensitivitySimulator:
 
         # 2. Baseline eligibility vs Proposed eligibility
         baseline_eligible = [
-            (ca, app, cust) for ca, app, cust in assessed_records 
-            if ca.predicted_probability_of_default <= baseline_cutoff_pd
+            r for r in assessed_records 
+            if r.pd <= baseline_cutoff_pd
         ]
         proposed_eligible = [
-            (ca, app, cust) for ca, app, cust in assessed_records 
-            if ca.predicted_probability_of_default <= proposed_cutoff_pd
+            r for r in assessed_records 
+            if r.pd <= proposed_cutoff_pd
         ]
 
         # 3. Marginal cohort (newly eligible or removed)
         is_expansion = proposed_cutoff_pd >= baseline_cutoff_pd
         if is_expansion:
             marginal_cohort = [
-                (ca, app, cust) for ca, app, cust in assessed_records
-                if baseline_cutoff_pd < ca.predicted_probability_of_default <= proposed_cutoff_pd
+                r for r in assessed_records
+                if baseline_cutoff_pd < r.pd <= proposed_cutoff_pd
             ]
         else:
             marginal_cohort = [
-                (ca, app, cust) for ca, app, cust in assessed_records
-                if proposed_cutoff_pd < ca.predicted_probability_of_default <= baseline_cutoff_pd
+                r for r in assessed_records
+                if proposed_cutoff_pd < r.pd <= baseline_cutoff_pd
             ]
 
         # Downstream conversion factors
         # Typical conversion from Approval -> Disbursal: ~75% offer accept * 92% disbursal = ~69%
         approval_to_disbursal_rate = 0.69
-        avg_ticket = sum(app.requested_amount for ca, app, cust in assessed_records) / total_assessed
+        avg_ticket = sum(r.requested_amount for r in assessed_records) / total_assessed
 
         marginal_eligible_count = len(marginal_cohort)
         marginal_disbursals_count = int(round(marginal_eligible_count * approval_to_disbursal_rate))
         marginal_disbursed_principal = marginal_disbursals_count * avg_ticket
 
         # Calculate incremental Expected Credit Loss (ECL = EAD * PD * LGD)
-        marginal_pds = [ca.predicted_probability_of_default for ca, app, cust in marginal_cohort]
+        marginal_pds = [r.pd for r in marginal_cohort]
         avg_marginal_pd = (sum(marginal_pds) / len(marginal_pds)) if marginal_pds else 0.0
 
         marginal_ecl = FinancialContributionEngine.calculate_expected_credit_loss(

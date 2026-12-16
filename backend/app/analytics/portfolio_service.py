@@ -11,7 +11,11 @@ class PortfolioAnalyticsService:
     """
     @staticmethod
     def get_portfolio_summary(db: Session) -> Dict[str, Any]:
-        loans = db.query(Loan).all()
+        # Plain columns, not ORM objects: this runs on every page load (alert bell).
+        loans = db.query(
+            Loan.loan_status, Loan.principal_amount, Loan.outstanding_principal,
+            Loan.tenure_months, Loan.annual_interest_rate,
+        ).all()
         if not loans:
             return {
                 "active_loans_count": 0,
@@ -41,12 +45,15 @@ class PortfolioAnalyticsService:
         weighted_rate = sum(l.principal_amount * l.annual_interest_rate for l in loans) / total_disbursed if total_disbursed > 0 else 0.0
 
         # Repayment statistics (past due only)
-        past_repayments = db.query(Repayment).filter(Repayment.repayment_status != "Pending").all()
-        total_past_repay = len(past_repayments)
-        
-        on_time = sum(1 for r in past_repayments if r.repayment_status == "Paid_On_Time")
-        late = sum(1 for r in past_repayments if r.repayment_status == "Paid_Late")
-        missed = sum(1 for r in past_repayments if r.repayment_status == "Missed")
+        repayment_counts = {
+            status: count for status, count in db.query(Repayment.repayment_status, func.count(Repayment.id))
+            .filter(Repayment.repayment_status != "Pending")
+            .group_by(Repayment.repayment_status)
+        }
+        total_past_repay = sum(repayment_counts.values())
+        on_time = repayment_counts.get("Paid_On_Time", 0)
+        late = repayment_counts.get("Paid_Late", 0)
+        missed = repayment_counts.get("Missed", 0)
 
         on_time_pct = (on_time / total_past_repay * 100.0) if total_past_repay > 0 else 0.0
         late_pct = (late / total_past_repay * 100.0) if total_past_repay > 0 else 0.0
