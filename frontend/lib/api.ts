@@ -255,7 +255,8 @@ export async function getAlerts() {
 }
 
 // 9. Fairness Audit
-export async function getFairnessReport(dimension: string = 'customer_segment', threshold: number = 0.5) {
-  const q = new URLSearchParams({ dimension, threshold: String(threshold) });
+export async function getFairnessReport(dimension: string = 'customer_segment', threshold?: number) {
+  const q = new URLSearchParams({ dimension });
+  if (threshold !== undefined) q.set('threshold', String(threshold));
   return fetchApi<any>(`/api/fairness?${q.toString()}`);
 }

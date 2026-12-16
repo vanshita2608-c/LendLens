@@ -33,8 +33,8 @@ This glossary documents exact mathematical formulas, numerators, denominators, c
 ## 2. Credit Risk & Underwriting Metrics
 
 ### 2.1 Probability of Default (PD)
-- **Definition:** Statistical likelihood (0.0 to 1.0) that a borrower will experience 90+ Days Past Due (DPD) delinquency or write-off within 12 months post-disbursal.
-- **Model:** Random Forest Classifier (`v1.0.0-rf`) using 15 application-time features.
+- **Definition:** Statistical likelihood (0.0 to 1.0) that a borrower will experience 90+ Days Past Due (DPD) delinquency within 180 days of disbursal.
+- **Model:** Random Forest Classifier (`v2.0.0-rf`) using 11 application-time features.
 
 ### 2.2 Expected Credit Loss (ECL)
 - **Definition:** Forward-looking risk provisioning required for credit losses.
@@ -45,7 +45,7 @@ This glossary documents exact mathematical formulas, numerators, denominators, c
   - $\text{LGD} = 45.0\%$ (unsecured retail personal loan benchmark recovery assumption).
 
 ### 2.3 Underwriting Trade-Off (Recall vs. Precision)
-- **Rationale:** In digital retail lending, granting credit to a defaulting borrower (False Negative) causes a loss of principal + interest ($\sim$ ₹1.5 Lakhs), whereas rejecting a creditworthy borrower (False Positive) merely foregoes marginal interest spread ($\sim$ ₹18,000). The model is therefore tuned to achieve $>95\%$ Recall.
+- **Rationale:** In digital retail lending, granting credit to a defaulting borrower (False Negative) causes a loss of principal + interest ($\sim$ ₹1.5 Lakhs), whereas rejecting a creditworthy borrower (False Positive) merely foregoes marginal interest spread ($\sim$ ₹18,000). The cutoff (0.34) balances the two: on held-out loans the model catches 61.3% of defaulters and flags 41.1% of good payers. Lowering the cutoff raises both.
 
 ---
 

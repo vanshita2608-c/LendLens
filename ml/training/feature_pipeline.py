@@ -1,14 +1,25 @@
+from datetime import timedelta
+from typing import Tuple
+
 import pandas as pd
-import numpy as np
-from typing import Tuple, List, Dict, Any
 from sqlalchemy.orm import Session
-from app.models import Customer, LoanApplication, Loan, CreditAssessment
+from app.models import Customer, LoanApplication, Loan, Repayment
 from data.generation.credit_and_loan_generator import CreditAndLoanGenerator
+
+# Target: 90+ days past due within 180 days of disbursal.
+# An installment has to fall due by day 90 to be able to reach 90 DPD by day 180.
+OUTCOME_WINDOW_DAYS = 180
+DEFAULT_DPD = 90
+
 
 class CreditFeaturePipeline:
     """
-    Prepares training features for credit-risk default prediction.
-    Strictly enforces zero target leakage and temporal out-of-time (OOT) train/test splitting.
+    Prepares training features and labels for credit-risk default prediction.
+
+    Labels come only from observed repayments. An application has no label (NaN) when
+    it was never disbursed, or when its loan is younger than the outcome window: a
+    two-month-old loan that has not defaulted is not a good outcome, just an unknown one.
+    Customer segment is deliberately not a feature; see docs/ml-model-card.md.
     """
     FEATURE_COLUMNS = [
         "monthly_income",
@@ -18,10 +29,6 @@ class CreditFeaturePipeline:
         "requested_tenure_months",
         "loan_to_income_ratio",
         "estimated_emi_to_income_ratio",
-        "is_salaried",
-        "is_self_employed",
-        "is_new_to_credit",
-        "is_gig_worker",
         "channel_organic",
         "channel_paid_search",
         "channel_aggregators",
@@ -29,12 +36,36 @@ class CreditFeaturePipeline:
     ]
 
     @classmethod
+    def _observed_outcomes(cls, db: Session) -> pd.DataFrame:
+        """application_id, disbursal_date, target_default for loans past the outcome window."""
+        missed = db.query(Repayment.loan_id, Repayment.due_date, Repayment.days_past_due)\
+            .filter(Repayment.repayment_status == "Missed").all()
+        columns = ["application_id", "disbursal_date", "target_default"]
+        if not missed:
+            return pd.DataFrame(columns=columns)
+
+        # A missed installment keeps ageing, so due date + DPD is the data's as-of date.
+        as_of = max(m.due_date + timedelta(days=m.days_past_due) for m in missed)
+        first_missed = {}
+        for m in missed:
+            if m.loan_id not in first_missed or m.due_date < first_missed[m.loan_id]:
+                first_missed[m.loan_id] = m.due_date
+
+        latest_due = timedelta(days=OUTCOME_WINDOW_DAYS - DEFAULT_DPD)
+        rows = []
+        for loan in db.query(Loan.id, Loan.application_id, Loan.disbursal_date).all():
+            if (as_of - loan.disbursal_date).days < OUTCOME_WINDOW_DAYS:
+                continue
+            miss = first_missed.get(loan.id)
+            defaulted = miss is not None and miss - loan.disbursal_date <= latest_due
+            rows.append((loan.application_id, loan.disbursal_date, int(defaulted)))
+        return pd.DataFrame(rows, columns=columns)
+
+    @classmethod
     def extract_dataset_from_db(cls, db: Session) -> pd.DataFrame:
         """
-        Extracts historical credit applicants with known loan outcomes.
-        Target: Defaulted (1) vs Non-Defaulted (0).
-        Applications without loans (or not matured) are assigned simulated ground-truth targets
-        based on risk factors to avoid survivorship bias.
+        Application-time features for every applicant, plus target_default:
+        1 = defaulted, 0 = repaid, NaN = outcome not observed.
         """
         records = db.query(
             LoanApplication.id.label("application_id"),
@@ -42,17 +73,10 @@ class CreditFeaturePipeline:
             LoanApplication.requested_amount,
             LoanApplication.requested_tenure_months,
             LoanApplication.acquisition_channel,
-            LoanApplication.application_status,
             Customer.monthly_income,
             Customer.credit_score,
             Customer.debt_to_income_ratio,
-            Customer.customer_segment,
-            Loan.loan_status,
-            CreditAssessment.predicted_probability_of_default
-        ).join(Customer, LoanApplication.customer_id == Customer.id)\
-         .outerjoin(Loan, LoanApplication.id == Loan.application_id)\
-         .outerjoin(CreditAssessment, LoanApplication.id == CreditAssessment.application_id)\
-         .all()
+        ).join(Customer, LoanApplication.customer_id == Customer.id).all()
 
         rows = []
         for r in records:
@@ -68,19 +92,6 @@ class CreditFeaturePipeline:
             )
             emi_to_income = (emi / r.monthly_income) if r.monthly_income > 0 else 1.0
 
-            # Target definition:
-            # If loan was disbursed and defaulted -> 1
-            # If loan was disbursed and active/closed without default -> 0
-            # If not disbursed, derive target from latent credit profile (to preserve unbiased sample)
-            if r.loan_status == "Defaulted" or r.loan_status == "Delinquent_60":
-                target = 1
-            elif r.loan_status in ["Active", "Closed"]:
-                target = 0
-            else:
-                # Latent default outcome proxy based on risk PD
-                pd_val = r.predicted_probability_of_default or 0.10
-                target = 1 if pd_val > 0.18 else 0
-
             rows.append({
                 "application_id": r.application_id,
                 "created_at": r.created_at,
@@ -91,40 +102,32 @@ class CreditFeaturePipeline:
                 "requested_tenure_months": int(r.requested_tenure_months),
                 "loan_to_income_ratio": float(lti),
                 "estimated_emi_to_income_ratio": float(emi_to_income),
-                "is_salaried": 1 if r.customer_segment == "Salaried" else 0,
-                "is_self_employed": 1 if r.customer_segment == "Self-Employed" else 0,
-                "is_new_to_credit": 1 if r.customer_segment == "New-to-Credit" else 0,
-                "is_gig_worker": 1 if r.customer_segment == "Gig Worker" else 0,
                 "channel_organic": 1 if r.acquisition_channel == "Organic" else 0,
                 "channel_paid_search": 1 if r.acquisition_channel == "Paid Search" else 0,
                 "channel_aggregators": 1 if r.acquisition_channel == "Aggregators" else 0,
                 "channel_partner_referral": 1 if r.acquisition_channel == "Partner Referral" else 0,
-                "target_default": target
             })
 
-        df = pd.DataFrame(rows)
-        # Sort chronologically by created_at for temporal split
+        df = pd.DataFrame(rows).merge(cls._observed_outcomes(db), on="application_id", how="left")
+        df["target_default"] = df["target_default"].astype(float)
         df = df.sort_values(by="created_at").reset_index(drop=True)
         return df
 
     @classmethod
     def temporal_train_test_split(
-        cls, 
-        df: pd.DataFrame, 
+        cls,
+        df: pd.DataFrame,
         train_ratio: float = 0.75
     ) -> Tuple[pd.DataFrame, pd.DataFrame, pd.Series, pd.Series]:
         """
-        Splits dataset chronologically into In-Time Training and Out-of-Time Testing sets.
-        Prevents data leakage from future events into the past.
+        Keeps only loans with an observed outcome and splits them by disbursal date:
+        the model trains on older loans and is tested on newer ones.
         """
-        split_idx = int(len(df) * train_ratio)
-        train_df = df.iloc[:split_idx]
-        test_df = df.iloc[split_idx:]
+        labelled = df[df["target_default"].notna()].sort_values(["disbursal_date", "application_id"])
+        split_idx = int(len(labelled) * train_ratio)
+        train_df, test_df = labelled.iloc[:split_idx], labelled.iloc[split_idx:]
 
-        X_train = train_df[cls.FEATURE_COLUMNS]
-        y_train = train_df["target_default"]
-
-        X_test = test_df[cls.FEATURE_COLUMNS]
-        y_test = test_df["target_default"]
-
-        return X_train, X_test, y_train, y_test
+        return (
+            train_df[cls.FEATURE_COLUMNS], test_df[cls.FEATURE_COLUMNS],
+            train_df["target_default"].astype(int), test_df["target_default"].astype(int),
+        )

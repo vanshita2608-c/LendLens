@@ -34,7 +34,7 @@ class CreditPredictionService:
     _metrics = None
     _explainer = None
 
-    MODEL_PATH = str(_PROJECT_ROOT / "ml" / "artifacts" / "credit_model_v1.joblib")
+    MODEL_PATH = str(_PROJECT_ROOT / "ml" / "artifacts" / "credit_model_v2.joblib")
     METRICS_PATH = str(_PROJECT_ROOT / "ml" / "artifacts" / "model_metrics.json")
 
     @classmethod
@@ -70,7 +70,6 @@ class CreditPredictionService:
         debt_to_income_ratio: float,
         requested_amount: float,
         requested_tenure_months: int,
-        customer_segment: str,
         acquisition_channel: str
     ) -> pd.DataFrame:
         annual_income = monthly_income * 12.0
@@ -91,10 +90,6 @@ class CreditPredictionService:
             "requested_tenure_months": [int(requested_tenure_months)],
             "loan_to_income_ratio": [float(lti)],
             "estimated_emi_to_income_ratio": [float(emi_to_income)],
-            "is_salaried": [1 if customer_segment == "Salaried" else 0],
-            "is_self_employed": [1 if customer_segment == "Self-Employed" else 0],
-            "is_new_to_credit": [1 if customer_segment == "New-to-Credit" else 0],
-            "is_gig_worker": [1 if customer_segment == "Gig Worker" else 0],
             "channel_organic": [1 if acquisition_channel == "Organic" else 0],
             "channel_paid_search": [1 if acquisition_channel == "Paid Search" else 0],
             "channel_aggregators": [1 if acquisition_channel == "Aggregators" else 0],
@@ -116,6 +111,7 @@ class CreditPredictionService:
     ) -> Dict[str, Any]:
         """
         Calculates predicted default probability and returns local SHAP feature explanations.
+        customer_segment is accepted for API compatibility but does not affect the score.
         """
         model = cls.get_model()
         df_features = cls.prepare_input_dataframe(
@@ -124,7 +120,6 @@ class CreditPredictionService:
             debt_to_income_ratio=debt_to_income_ratio,
             requested_amount=requested_amount,
             requested_tenure_months=requested_tenure_months,
-            customer_segment=customer_segment,
             acquisition_channel=acquisition_channel
         )
 
@@ -139,11 +134,15 @@ class CreditPredictionService:
         probabilities = model.predict_proba(df_features)[0]
         pd_value = round(float(probabilities[1]), 4)
 
-        # Risk tiering aligned with the 0.50 operational decision boundary
-        if pd_value < 0.35:
+        # Tier cutoffs are chosen at training time and shipped with the model
+        metrics = cls.get_model_metrics()
+        cutoffs = metrics["decision_threshold_tradeoff"]
+        threshold = cutoffs["recommended_operational_threshold"]
+        version = metrics["version"]
+        if pd_value < cutoffs["low_risk_cutoff"]:
             risk_tier = "Low Risk (Prime)"
             recommended_action = "Fast-Track Approval"
-        elif pd_value <= 0.50:
+        elif pd_value < threshold:
             risk_tier = "Medium Risk (Near-Prime)"
             recommended_action = "Standard Underwriting & Income Verification"
         else:
@@ -180,12 +179,13 @@ class CreditPredictionService:
         top_risk_decreasing = [f for f in factors if f["shap_impact"] < 0][:3]
 
         return {
-            "model_version": "v1.0.0-rf",
+            "model_version": version,
+            "operational_threshold": threshold,
             "predicted_probability_of_default": pd_value,
             "risk_tier": risk_tier,
             "recommended_action": recommended_action,
             "top_risk_increasing_factors": top_risk_increasing,
             "top_risk_decreasing_factors": top_risk_decreasing,
             "all_feature_attributions": factors,
-            "disclaimer": "LendLens educational credit risk model (v1.0.0-rf). This output is an experimental risk estimate and decision-support signal, not an automated or final credit approval/rejection decision."
+            "disclaimer": f"LendLens educational credit risk model ({version}). This output is an experimental risk estimate and decision-support signal, not an automated or final credit approval/rejection decision."
         }

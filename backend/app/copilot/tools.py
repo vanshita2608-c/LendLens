@@ -53,24 +53,20 @@ class ControlledAnalyticsToolkit:
 
     @classmethod
     def get_credit_model_performance(cls) -> Dict[str, Any]:
-        try:
-            metrics = CreditPredictionService.get_model_metrics()
-            champ = metrics.get("champion_model", {})
-            return {
-                "version": metrics.get("version", "v1.0.0-rf"),
-                "roc_auc": champ.get("roc_auc", 0.9144),
-                "recall": champ.get("recall", 0.9633),
-                "precision": champ.get("precision", 0.2508),
-                "top_risk_driver": metrics.get("feature_importances", [{}])[0].get("feature", "credit_score")
-            }
-        except Exception:
-            return {
-                "version": "v1.0.0-rf",
-                "roc_auc": 0.9144,
-                "recall": 0.9633,
-                "precision": 0.2508,
-                "top_risk_driver": "credit_score"
-            }
+        metrics = CreditPredictionService.get_model_metrics()
+        champ = metrics["champion_model"]
+        return {
+            "version": metrics["version"],
+            "target": metrics["target_variable"],
+            "roc_auc": champ["roc_auc"],
+            "recall": champ["recall"],
+            "precision": champ["precision"],
+            "false_positive_rate": champ["false_positive_rate"],
+            "decision_threshold": champ["threshold"],
+            "training_loans": metrics["training_sample_size"],
+            "holdout_loans": metrics["test_sample_size"],
+            "top_risk_driver": metrics["feature_importances"][0]["feature"],
+        }
 
     @classmethod
     def get_portfolio_indicators(cls, db: Session) -> Dict[str, Any]:

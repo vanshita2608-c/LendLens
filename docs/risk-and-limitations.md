@@ -15,9 +15,11 @@ LendLens is an educational portfolio prototype developed to demonstrate senior p
 ## 2. Machine Learning Limitations
 
 ### 2.1 Stationarity & Macroeconomic Regime Shifts
-The credit risk model (`v1.0.0-rf`) is trained on a generated cross-sectional synthetic dataset. In real-world banking environments, credit risk models experience distribution drift when macroeconomic conditions change (e.g. interest rate hikes, inflation spikes, systemic unemployment). The model must undergo regular population stability index (PSI) monitoring.
+The credit risk model (`v2.0.0-rf`) is trained on a generated cross-sectional synthetic dataset. In real-world banking environments, credit risk models experience distribution drift when macroeconomic conditions change (e.g. interest rate hikes, inflation spikes, systemic unemployment). The model must undergo regular population stability index (PSI) monitoring.
 
-### 2.2 Survivorship Bias in Bureau Files
+### 2.2 Survivorship Bias
+The model is trained only on loans that were approved, disbursed and at least 180 days old. Rejected applicants have no observed outcome, so accuracy on them is unknown.
+
 New-to-credit (thin-file) applicants who lack bureau histories have simulated proxy scores (default 610) assigned by the feature pipeline. In production underwriting, alternative credit scoring (utility payments, device telemetry, bank statement transaction cash flow) should be introduced.
 
 ### 2.3 Non-Causal Nature of Predictive Signals

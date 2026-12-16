@@ -7,7 +7,7 @@ Three lenses, each computed from live data:
    most-approved group (four-fifths rule: AIR < 0.8 is a red flag), and whether the
    gap is statistically significant.
 2. Pricing: average interest rate charged on disbursed loans.
-3. Model errors: the credit model is re-scored on loans whose outcome is known, and
+3. Model errors: the credit model is scored on held-out loans whose outcome is known, and
    per group we compare how often real defaulters are caught (true positive rate),
    how often good payers are wrongly flagged (false positive rate), and whether
    predicted risk matches the actual default rate (calibration).
@@ -37,7 +37,7 @@ DIMENSIONS = {
 }
 
 # Which dimensions the credit model sees directly as input features.
-MODEL_INPUT_DIMENSIONS = {"customer_segment", "acquisition_channel"}
+MODEL_INPUT_DIMENSIONS = {"acquisition_channel"}
 
 THRESHOLDS = {
     "air_flag": 0.80,              # four-fifths rule
@@ -46,9 +46,6 @@ THRESHOLDS = {
     "min_group_size": 30,          # smaller groups are reported but never flagged
     "significance_alpha": 0.05,
 }
-
-DEFAULT_OUTCOME = {"Defaulted": 1, "Delinquent_60": 1, "Active": 0, "Closed": 0}
-# Delinquent_30 loans are still curing or rolling, so their outcome is unknown.
 
 _CACHE_TTL_SECONDS = 300
 _cache: Dict[str, Tuple[float, pd.DataFrame]] = {}
@@ -71,7 +68,6 @@ def _load_frame(db: Session) -> pd.DataFrame:
         Customer.income_band,
         Customer.credit_score,
         CreditAssessment.underwriting_decision,
-        Loan.loan_status,
         Loan.annual_interest_rate,
     ).join(Customer, LoanApplication.customer_id == Customer.id) \
      .join(CreditAssessment, LoanApplication.id == CreditAssessment.application_id) \
@@ -84,20 +80,20 @@ def _load_frame(db: Session) -> pd.DataFrame:
         return frame
 
     frame["approved"] = (frame["underwriting_decision"] == "Approve").astype(int)
-    frame["outcome"] = frame["loan_status"].map(DEFAULT_OUTCOME)  # NaN = no loan / unknown yet
 
-    # Re-score loans with a known outcome using the production model, with the
-    # exact feature engineering used in training.
-    observed_ids = set(frame.loc[frame["outcome"].notna(), "application_id"])
-    frame["model_pd"] = float("nan")
-    if observed_ids:
-        features = CreditFeaturePipeline.extract_dataset_from_db(db)
-        features = features[features["application_id"].isin(observed_ids)]
-        if not features.empty:
-            model = CreditPredictionService.get_model()
-            probs = model.predict_proba(features[CreditFeaturePipeline.FEATURE_COLUMNS])[:, 1]
-            scored = pd.Series(probs, index=features["application_id"].values)
-            frame["model_pd"] = frame["application_id"].map(scored)
+    # Outcomes use the training label definition. Only loans disbursed after the training
+    # period are scored: grading the model on loans it learned from would flatter it.
+    features = CreditFeaturePipeline.extract_dataset_from_db(db)
+    holdout_start = pd.Timestamp(CreditPredictionService.get_model_metrics()["holdout_start"])
+    held_out = features[features["target_default"].notna()
+                        & (pd.to_datetime(features["disbursal_date"]) >= holdout_start)].copy()
+    frame["outcome"] = frame["model_pd"] = float("nan")
+    if not held_out.empty:
+        held_out["model_pd"] = CreditPredictionService.get_model().predict_proba(
+            held_out[CreditFeaturePipeline.FEATURE_COLUMNS])[:, 1]
+        held_out = held_out.set_index("application_id")
+        frame["outcome"] = frame["application_id"].map(held_out["target_default"])
+        frame["model_pd"] = frame["application_id"].map(held_out["model_pd"])
 
     _cache["frame"] = (time.time(), frame)
     return frame
@@ -110,9 +106,12 @@ def _rate(num: float, den: float) -> Optional[float]:
 class FairnessService:
 
     @classmethod
-    def get_report(cls, db: Session, dimension: str = "customer_segment", threshold: float = 0.5) -> Dict[str, Any]:
+    def get_report(cls, db: Session, dimension: str = "customer_segment", threshold: Optional[float] = None) -> Dict[str, Any]:
         if dimension not in DIMENSIONS:
             raise ValueError(f"dimension must be one of {list(DIMENSIONS)}")
+        if threshold is None:
+            threshold = CreditPredictionService.get_model_metrics()[
+                "decision_threshold_tradeoff"]["recommended_operational_threshold"]
         if not 0 < threshold < 1:
             raise ValueError("threshold must be between 0 and 1")
 
@@ -306,7 +305,8 @@ class FairnessService:
             "Outcomes are only observed for loans that were approved and disbursed, so model error rates describe "
             "approved borrowers, not everyone who applied (selection bias).",
             "Approval decisions come from the underwriting rules stored with each application; error rates come from "
-            "re-scoring loans with known outcomes using the production credit model.",
+            "scoring loans the credit model never saw in training, using 90+ days past due within 180 days of disbursal "
+            "as the outcome. Younger loans are left out because their outcome is not known yet.",
             "A gap is not proof of unfair treatment: groups can differ in legitimate risk factors such as credit score. "
             "Check average credit score alongside each gap.",
         ]

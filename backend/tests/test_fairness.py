@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.analytics import fairness_service as fs
 from app.analytics.fairness_service import FairnessService
+from app.ml.prediction_service import CreditPredictionService
 
 client = TestClient(app)
 
@@ -43,7 +44,7 @@ def synthetic_frame(monkeypatch):
 
 
 def test_adverse_impact_ratio_and_significance(synthetic_frame):
-    r = FairnessService.get_report(None, "customer_segment")
+    r = FairnessService.get_report(None, "customer_segment", threshold=0.5)
     groups = {g["group"]: g for g in r["groups"]}
     assert r["reference_group"] == "A"
     assert groups["A"]["adverse_impact_ratio"] == 1.0
@@ -62,7 +63,7 @@ def test_error_rates_against_reference(synthetic_frame):
 
 
 def test_findings_flag_real_gaps_but_not_small_groups(synthetic_frame):
-    r = FairnessService.get_report(None, "customer_segment")
+    r = FairnessService.get_report(None, "customer_segment", threshold=0.5)
     flagged = {(f["group"], f["metric"]) for f in r["findings"]}
     assert ("B", "adverse_impact_ratio") in flagged
     assert ("B", "false_positive_rate_gap") in flagged
@@ -79,12 +80,17 @@ def test_threshold_changes_error_rates(synthetic_frame):
 
 
 def test_disclosures_mention_model_inputs_only_when_true(synthetic_frame):
-    seg = FairnessService.get_report(None, "customer_segment")
-    inc = FairnessService.get_report(None, "income_band")
-    assert seg["dimension_is_model_input"] and "input feature" in seg["disclosures"][0]
-    assert not inc["dimension_is_model_input"]
-    assert all("input feature" not in d for d in inc["disclosures"])
-    assert any("protected attributes" in d for d in seg["disclosures"])
+    channel = FairnessService.get_report(None, "acquisition_channel")
+    segment = FairnessService.get_report(None, "customer_segment")
+    assert channel["dimension_is_model_input"] and "input feature" in channel["disclosures"][0]
+    assert not segment["dimension_is_model_input"]
+    assert all("input feature" not in d for d in segment["disclosures"])
+    assert any("protected attributes" in d for d in segment["disclosures"])
+
+
+def test_default_threshold_is_the_models_own_cutoff(synthetic_frame):
+    cutoff = CreditPredictionService.get_model_metrics()["decision_threshold_tradeoff"]["recommended_operational_threshold"]
+    assert FairnessService.get_report(None, "customer_segment")["model_threshold"] == cutoff
 
 
 def test_invalid_arguments():

@@ -12,14 +12,16 @@ import {
   ExternalLink,
   Code2
 } from 'lucide-react';
-import { fetchApi } from '@/lib/api';
+import { fetchApi, getCreditModelMetrics } from '@/lib/api';
 
 export default function SettingsPage() {
   const [health, setHealth] = useState<any>(null);
+  const [model, setModel] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     checkHealth();
+    getCreditModelMetrics().then(setModel).catch(() => setModel(null));
   }, []);
 
   const checkHealth = async () => {
@@ -93,10 +95,10 @@ export default function SettingsPage() {
           </div>
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-indigo-600" />
-            <span className="text-lg font-bold text-slate-900">Random Forest v1.0.0</span>
+            <span className="text-lg font-bold text-slate-900">Random Forest {model?.version || '—'}</span>
           </div>
           <div className="text-xs text-slate-500 font-mono">
-            ROC-AUC: 0.9144 · TreeExplainer Ready
+            ROC-AUC: {model ? model.champion_model.roc_auc.toFixed(3) : '—'} · TreeExplainer Ready
           </div>
         </div>
       </div>
@@ -130,7 +132,7 @@ export default function SettingsPage() {
               </tr>
               <tr>
                 <td className="py-3 px-4 font-mono font-bold text-slate-800">ML_MODEL_ARTIFACT</td>
-                <td className="py-3 px-4 font-mono text-slate-800">ml/artifacts/credit_model_v1.joblib</td>
+                <td className="py-3 px-4 font-mono text-slate-800">ml/artifacts/credit_model_v2.joblib</td>
                 <td className="py-3 px-4 text-slate-600">Trained scikit-learn credit scoring pipeline</td>
               </tr>
               <tr>

@@ -22,7 +22,7 @@ graph TD
         AnalyticsService --> DB[(Relational DB: SQLite / PostgreSQL)]
         SimService --> DB
         ExpService --> DB
-        MLService --> ModelArtifact[credit_model_v1.joblib / Random Forest]
+        MLService --> ModelArtifact[credit_model_v2.joblib / Random Forest]
         CopilotService --> AnalyticsService
     end
 

@@ -18,10 +18,10 @@ This log documents major product and technical trade-offs evaluated during the e
 
 ---
 
-## Decision 03: Prioritizing Recall Over Precision in Credit Scoring
+## Decision 03: Choosing the Credit Model Cutoff
 - **Context:** Defaulting borrowers result in catastrophic unrecovered capital loss ($\sim$ ₹1.5L per loan), while rejecting a viable applicant only forfeits marginal interest spread.
-- **Decision:** Calibrate the Random Forest classifier to achieve 96.3% default recall.
-- **Trade-off:** Accepted a lower precision rate (25.1%) to prevent balance sheet default impairment.
+- **Decision:** Flag borrowers at a predicted default probability of 0.34, chosen by cross-validation on training loans. An earlier version of this decision cited 96.3% recall; that figure came from circular labels and has been withdrawn (see the model card).
+- **Trade-off:** On held-out loans this catches 61.3% of defaulters and flags 41.1% of good payers. A lower cutoff would catch more defaulters at the cost of more good customers.
 
 ---
 

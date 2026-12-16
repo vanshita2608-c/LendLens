@@ -144,7 +144,7 @@ export default function CreditIntelligencePage() {
             <span className="px-2.5 py-0.5 rounded text-xs font-semibold uppercase tracking-wider bg-indigo-50 text-indigo-700 border border-indigo-200">
               Module 03
             </span>
-            <span className="text-xs text-slate-500 font-mono">Model: {modelMetrics?.version || 'v1.0.0-rf'}</span>
+            <span className="text-xs text-slate-500 font-mono">Model: {modelMetrics?.version || '—'}</span>
           </div>
           <h1 className="text-2xl font-bold text-slate-900 mt-1">Credit Intelligence & Risk Modelling</h1>
           <p className="text-slate-500 text-sm mt-0.5">
@@ -192,27 +192,25 @@ export default function CreditIntelligencePage() {
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xs text-slate-500 font-medium">Champion ROC-AUC</div>
           <div className="text-2xl font-bold text-slate-900 mt-1">
-            {champion ? champion.roc_auc : '0.9144'}
+            {champion ? champion.roc_auc.toFixed(3) : '—'}
           </div>
-          <div className="text-xs text-emerald-600 font-medium mt-1 flex items-center gap-1">
-            <CheckCircle2 className="w-3.5 h-3.5" /> High Discrimination
-          </div>
+          <div className="text-xs text-slate-500 mt-1">0.5 is a coin flip, 1.0 is perfect</div>
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xs text-slate-500 font-medium">Default Recall</div>
           <div className="text-2xl font-bold text-slate-900 mt-1">
-            {champion ? formatPercent(champion.recall * 100) : '96.3%'}
+            {champion ? formatPercent(champion.recall * 100) : '—'}
           </div>
-          <div className="text-xs text-slate-500 mt-1">Minimizes Bad Debt</div>
+          <div className="text-xs text-slate-500 mt-1">{champion ? `${formatPercent(champion.false_positive_rate * 100)} of good payers flagged` : 'Defaulters caught'}</div>
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xs text-slate-500 font-medium">Brier Calibration Score</div>
           <div className="text-2xl font-bold text-slate-900 mt-1">
-            {champion ? champion.brier_score : '0.2094'}
+            {champion ? champion.brier_score.toFixed(3) : '—'}
           </div>
-          <div className="text-xs text-slate-500 mt-1">Well-Calibrated Risk</div>
+          <div className="text-xs text-slate-500 mt-1">Lower is better</div>
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
@@ -220,13 +218,13 @@ export default function CreditIntelligencePage() {
           <div className="text-sm font-bold text-slate-900 mt-1 truncate">
             Temporal Holdout
           </div>
-          <div className="text-xs text-indigo-600 font-medium mt-1">Zero Data Leakage</div>
+          <div className="text-xs text-indigo-600 font-medium mt-1">Tested on newer loans</div>
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm col-span-2 md:col-span-1">
           <div className="text-xs text-slate-500 font-medium">Evaluated Sample</div>
           <div className="text-2xl font-bold text-slate-900 mt-1">
-            {modelMetrics?.test_sample_size?.toLocaleString() || '2,500'}
+            {modelMetrics?.test_sample_size?.toLocaleString() || '—'}
           </div>
           <div className="text-xs text-slate-500 mt-1">Out-of-Time Loans</div>
         </div>
@@ -357,7 +355,7 @@ export default function CreditIntelligencePage() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Employment Segment
+                      Employment Segment <span className="font-normal text-slate-400">(not scored)</span>
                     </label>
                     <select
                       value={formData.customer_segment}
@@ -421,7 +419,7 @@ export default function CreditIntelligencePage() {
                         {formatPercent(prediction.predicted_probability_of_default * 100)}
                       </div>
                       <div className="text-xs text-slate-500 mt-0.5">
-                        Operational Cutoff: <span className="font-mono">50.0%</span>
+                        Operational Cutoff: <span className="font-mono">{formatPercent(prediction.operational_threshold * 100)}</span>
                       </div>
                     </div>
 
@@ -509,7 +507,7 @@ export default function CreditIntelligencePage() {
           <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
             <h2 className="text-lg font-bold text-slate-900">Baseline vs Production Candidate Benchmark</h2>
             <p className="text-sm text-slate-500">
-              Evaluated strictly on the 25% chronological out-of-time test dataset ({modelMetrics?.test_sample_size} unseen loans).
+              Tested on the most recent {modelMetrics?.test_sample_size} loans with a known outcome, none of them used for training. Outcome: {modelMetrics?.target_variable}.
             </p>
 
             <div className="overflow-x-auto">
@@ -527,13 +525,13 @@ export default function CreditIntelligencePage() {
                     <td className="py-3 px-4 font-semibold text-slate-800">ROC-AUC</td>
                     <td className="py-3 px-4 font-mono">{baseline?.roc_auc}</td>
                     <td className="py-3 px-4 font-mono font-bold text-indigo-700">{champion?.roc_auc}</td>
-                    <td className="py-3 px-4 text-xs text-slate-600">High ranking separation between healthy and defaulting borrowers.</td>
+                    <td className="py-3 px-4 text-xs text-slate-600">How well the score ranks defaulters above good payers.{champion?.roc_auc_ci_95 && ` 95% interval for the champion: ${champion.roc_auc_ci_95[0].toFixed(2)} to ${champion.roc_auc_ci_95[1].toFixed(2)}, so the two models are too close to call.`}</td>
                   </tr>
                   <tr>
                     <td className="py-3 px-4 font-semibold text-slate-800">Recall (Default Detection)</td>
                     <td className="py-3 px-4 font-mono">{baseline?.recall ? formatPercent(baseline.recall * 100) : '-'}</td>
                     <td className="py-3 px-4 font-mono font-bold text-indigo-700">{champion?.recall ? formatPercent(champion.recall * 100) : '-'}</td>
-                    <td className="py-3 px-4 text-xs text-slate-600">Catches 96.3% of eventual defaults before loan disbursal.</td>
+                    <td className="py-3 px-4 text-xs text-slate-600">Share of actual defaulters the model flags at its cutoff.</td>
                   </tr>
                   <tr>
                     <td className="py-3 px-4 font-semibold text-slate-800">Brier Calibration Score</td>
@@ -545,7 +543,7 @@ export default function CreditIntelligencePage() {
                     <td className="py-3 px-4 font-semibold text-slate-800">Precision</td>
                     <td className="py-3 px-4 font-mono">{baseline?.precision ? formatPercent(baseline.precision * 100) : '-'}</td>
                     <td className="py-3 px-4 font-mono font-bold text-indigo-700">{champion?.precision ? formatPercent(champion.precision * 100) : '-'}</td>
-                    <td className="py-3 px-4 text-xs text-slate-600">Trade-off accepted to prevent catastrophic credit loss.</td>
+                    <td className="py-3 px-4 text-xs text-slate-600">Share of flagged borrowers who went on to default.{modelMetrics?.holdout_default_rate != null && ` Flagging at random would give ${formatPercent(modelMetrics.holdout_default_rate * 100)}.`}</td>
                   </tr>
                 </tbody>
               </table>
@@ -556,7 +554,7 @@ export default function CreditIntelligencePage() {
           <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
             <h2 className="text-lg font-bold text-slate-900">Global Feature Importance (Gini Impurity)</h2>
             <p className="text-sm text-slate-500">
-              Relative importance weights across all 100 decision trees in the Random Forest model.
+              Relative importance weights across all decision trees in the Random Forest model.
             </p>
 
             <div className="h-80 w-full pt-4">
@@ -593,7 +591,7 @@ export default function CreditIntelligencePage() {
       {activeTab === 'modelcard' && (
         <div className="bg-white p-8 rounded-xl border border-slate-200 shadow-sm space-y-6">
           <div className="border-b border-slate-200 pb-4">
-            <h2 className="text-xl font-bold text-slate-900">LendLens Credit Risk Model Card (v1.0.0-rf)</h2>
+            <h2 className="text-xl font-bold text-slate-900">LendLens Credit Risk Model Card ({modelMetrics?.version || '—'})</h2>
             <p className="text-sm text-slate-500 mt-1">
               Standardized transparency documentation for APMs, risk auditors, and credit committees.
             </p>
@@ -618,30 +616,30 @@ export default function CreditIntelligencePage() {
               <div>
                 <h3 className="font-bold text-slate-900">3. Target Variable Definition</h3>
                 <p className="text-slate-600 mt-1 leading-relaxed">
-                  Binary default indicator defined as 90+ Days Past Due (DPD) delinquency or write-off status within 12 months post-disbursal.
+                  90+ days past due within 180 days of disbursal, taken from observed repayments. Loans younger than 180 days and applications that were never disbursed are left out, because their outcome is unknown.
                 </p>
               </div>
             </div>
 
             <div className="space-y-4">
               <div>
-                <h3 className="font-bold text-slate-900">4. Zero Data Leakage Safeguards</h3>
+                <h3 className="font-bold text-slate-900">4. Tested on newer loans Safeguards</h3>
                 <p className="text-slate-600 mt-1 leading-relaxed">
-                  All 15 input features are computed strictly from information available at application time (income, bureau score, requested loan size, and employment category). Future repayments and post-disbursal metrics are strictly excluded from the feature store.
+                  All input features are computed strictly from information available at application time (income, bureau score, existing debt, requested loan and acquisition channel). Future repayments and post-disbursal metrics are strictly excluded from the feature store.
                 </p>
               </div>
 
               <div>
                 <h3 className="font-bold text-slate-900">5. Temporal Out-of-Time Splitting</h3>
                 <p className="text-slate-600 mt-1 leading-relaxed">
-                  The dataset is split chronologically (75% in-time training, 25% out-of-time holdout). Random K-Fold splits are rejected to prevent macro-economic data leakage from future cohorts into historical models.
+                  Loans are split by disbursal date (oldest 75% for training, newest 25% for testing). Random K-Fold splits are rejected to prevent macro-economic data leakage from future cohorts into historical models.
                 </p>
               </div>
 
               <div>
                 <h3 className="font-bold text-slate-900">6. Fairness & Disparate Impact</h3>
                 <p className="text-slate-600 mt-1 leading-relaxed">
-                  Protected demographic characteristics (gender, religion, caste, marital status) are completely omitted from the schema to enforce algorithmic fairness and compliance with fair lending principles.
+                  The data holds no protected attributes (gender, religion, caste, marital status), and customer segment is not a model input. Neither guarantees fairness: correlated inputs such as credit score still produce gaps between groups. The Fairness Audit page measures them.
                 </p>
               </div>
             </div>

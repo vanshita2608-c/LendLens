@@ -1,6 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 from app.main import app
+from ml.training.feature_pipeline import CreditFeaturePipeline
 
 client = TestClient(app)
 
@@ -8,10 +9,11 @@ def test_get_credit_model_metrics():
     response = client.get("/api/credit/model-metrics")
     assert response.status_code == 200
     data = response.json()
-    assert data["version"] == "v1.0.0-rf"
+    assert data["version"] == "v2.0.0-rf"
     assert "baseline_model" in data
     assert "champion_model" in data
-    assert data["champion_model"]["roc_auc"] >= 0.85
+    assert 0.6 <= data["champion_model"]["roc_auc"] <= 0.75
+    assert data["label_source"].startswith("Observed repayments")
     assert len(data["feature_importances"]) > 0
 
 def test_post_credit_predict_valid():
@@ -32,7 +34,7 @@ def test_post_credit_predict_valid():
     assert "risk_tier" in data
     assert "recommended_action" in data
     assert "disclaimer" in data
-    assert len(data["all_feature_attributions"]) == 15
+    assert len(data["all_feature_attributions"]) == len(CreditFeaturePipeline.FEATURE_COLUMNS)
 
 def test_post_credit_predict_invalid_input():
     # Negative income & invalid credit score

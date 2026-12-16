@@ -114,8 +114,9 @@ class ProductCopilotService:
                 "query": query,
                 "intent": "credit_intelligence_inquiry",
                 "direct_answer": (
-                    f"The champion credit risk model (Random Forest v1.0.0-rf) achieves a ROC-AUC of {ml_data['roc_auc']} "
-                    f"with {ml_data['recall'] * 100:.1f}% recall on default detection. The top risk predictor is '{ml_data['top_risk_driver']}'."
+                    f"The champion credit risk model (Random Forest {ml_data['version']}) achieves a ROC-AUC of {ml_data['roc_auc']} "
+                    f"on held-out loans. It catches {ml_data['recall'] * 100:.1f}% of defaulters and wrongly flags "
+                    f"{ml_data['false_positive_rate'] * 100:.1f}% of borrowers who repaid. The top risk predictor is '{ml_data['top_risk_driver']}'."
                 ),
                 "supporting_metrics": {
                     "model_version": ml_data["version"],
@@ -124,13 +125,13 @@ class ProductCopilotService:
                     "default_precision_pct": f"{ml_data['precision'] * 100:.1f}%",
                     "top_predictive_feature": ml_data["top_risk_driver"]
                 },
-                "time_period": "25% chronological out-of-time test holdout (2,500 loans)",
-                "sample_size": "10,000 credit assessments",
+                "time_period": "Most recent 25% of loans old enough to have a known outcome",
+                "sample_size": f"{ml_data['holdout_loans']:,} held-out loans ({ml_data['training_loans']:,} used for training)",
                 "apm_interpretation": (
                     "In retail credit risk underwriting, False Negatives (disbursing to a borrower who defaults) cost ~8x more than False Positives. "
-                    "The model is intentionally calibrated to maximize default recall, preventing balance sheet impairment."
+                    "At this accuracy the score should support an underwriter, not replace one."
                 ),
-                "limitations": "Model outputs represent statistical likelihoods under stationary macroeconomic conditions; they are not deterministic guarantees.",
+                "limitations": "The model learned only from loans that were approved and disbursed, so its accuracy on applicants who would be rejected is unknown.",
                 "recommended_next_step": "Inspect applicant feature attributions in the Credit Intelligence Sandbox (/credit-intelligence)."
             }
 

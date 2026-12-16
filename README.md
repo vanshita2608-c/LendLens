@@ -95,7 +95,7 @@ Here is a simple walk-through of every screen in the platform:
 - **What it does**: Uses a trained Machine Learning model to calculate the **Probability of Default (PD)** for every applicant.
 - **Interactive Borrower Sandbox**: You can select presets (like *"Prime Salaried"* or *"Sub-Prime Gig Worker"*) or change sliders for Income, Bureau Score, and Debt-to-Income (DTI) ratio.
 - **Explainable AI (SHAP)**: Traditional AI is a "black box" that says *"Rejected"* without explaining why. LendLens shows a **Feature Attribution chart** explaining exactly *which factors* increased or decreased their risk (e.g., *"High Debt-to-Income added +4.2% default risk"*, *"780 Bureau Score reduced default risk by -6.1%"*).
-- **Fairness, Measured Not Assumed**: The data contains no gender, age or other protected attributes, but the model *does* use customer segment and acquisition channel as inputs. The **Fairness Audit** page (below) measures how differently each group is approved, priced and scored.
+- **Fairness, Measured Not Assumed**: The data contains no gender, age or other protected attributes, and customer segment is not a model input. Gaps between groups can still appear through inputs like credit score. The **Fairness Audit** page (below) measures how differently each group is approved, priced and scored.
 
 ---
 
@@ -135,7 +135,7 @@ Instead of guessing, PMs can run 4 types of simulations:
 - **What it does**: Splits every assessed application by customer segment, income band or acquisition channel and asks three questions:
   1. **Are some groups approved less?** Approval rate per group and the **adverse impact ratio** against the best-treated group. Under the *four-fifths rule*, a ratio below 0.80 is a red flag. A significance test shows whether the gap is real or noise.
   2. **Are some groups charged more?** Average interest rate on disbursed loans.
-  3. **Does the model misjudge some groups?** The credit model re-scores every loan with a known outcome. Per group, it shows how many real defaulters it catches, how many good payers it wrongly flags, and whether its predicted default rate matches reality.
+  3. **Does the model misjudge some groups?** The credit model scores loans it never saw in training, once their outcome is known. Per group, it shows how many real defaulters it catches, how many good payers it wrongly flags, and whether its predicted default rate matches reality.
 - **Honest by design**: Small groups are shown but never flagged. The page also states its limits: no protected attributes, outcomes only seen for approved loans, and a gap is not by itself proof of unfair treatment.
 - **Connected**: Approval gaps that fail the four-fifths rule also appear in the notification bell.
 
@@ -197,7 +197,7 @@ LendLens is built as a modern, decoupled full-stack platform:
 │ Database (SQLAlchemy 2.0) │ │ Machine Learning (Scikit) │
 │ • SQLite (Local dev)      │ │ • Random Forest Champion  │
 │ • PostgreSQL (Production) │ │ • SHAP Explainability     │
-│ • 10,000 Synthetic Apps   │ │ • 96.3% Default Recall    │
+│ • 10,000 Synthetic Apps   │ │ • Tested on Unseen Loans  │
 └───────────────────────────┘ └───────────────────────────┘
 ```
 
@@ -226,9 +226,11 @@ LendLens is built as a modern, decoupled full-stack platform:
 
 ### 4. Machine Learning & Explainable AI
 - **Model**: **Random Forest Classifier** trained with Scikit-learn.
-- **Why Random Forest over Logistic Regression?**
+- **How good is it?** On 466 loans it never saw in training, it catches **61.3% of defaulters**, flags 41.1% of good payers, and has a ROC-AUC of **0.66**. That is a modest signal to support an underwriter, not replace one.
+- **Trained on real outcomes only**: The target is 90+ days past due within 180 days of disbursal. Loans too young to judge are left out. An earlier version claimed 96.3% recall; that was measured on circular labels, and the [model card](docs/ml-model-card.md) explains the correction.
+- **Retrain it**: `PYTHONPATH=backend:. python -m ml.training.train_models` (needs the full 10,000-customer dataset).
+- **Why does catching defaulters matter so much?**
   - In unsecured lending, a **False Negative** (approving someone who defaults and loses the whole loan amount) is 10x costlier than a **False Positive** (rejecting someone who would have paid).
-  - The champion Random Forest model achieves **96.33% Recall**, catching almost all potential defaults.
 - **SHAP (SHapley Additive exPlanations)**: Calculates the exact contribution of each factor for every applicant.
 
 ---
@@ -342,7 +344,7 @@ LendLens includes an automated test suite verifying everything from mathematical
 PYTHONPATH=backend backend/venv/bin/pytest backend/tests/ -v
 ```
 
-### ✅ Results: 92/92 Backend Tests Passed
+### ✅ Results: 97/97 Backend Tests Passed
 - **Math & Financial Formulas**: Verifies ECL calculations, zero-division boundaries, and amortization conservation.
 - **Simulators**: Verifies funnel propagation, risk cutoff shifts, and channel reallocation.
 - **Machine Learning**: Verifies feature extraction, temporal out-of-time splits, and model prediction.

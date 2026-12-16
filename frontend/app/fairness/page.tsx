@@ -59,7 +59,7 @@ function StatTile({ label, value, sub, flagged }: { label: string; value: string
 
 export default function FairnessPage() {
   const [dimension, setDimension] = useState('customer_segment');
-  const [threshold, setThreshold] = useState(0.5);
+  const [threshold, setThreshold] = useState<number | undefined>(undefined);
   const [report, setReport] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -132,11 +132,14 @@ export default function FairnessPage() {
         <label className="text-xs text-slate-600 flex items-center gap-2">
           Model flags high risk at PD ≥
           <select
-            value={threshold}
-            onChange={e => setThreshold(parseFloat(e.target.value))}
+            value={threshold ?? 'default'}
+            onChange={e => setThreshold(e.target.value === 'default' ? undefined : parseFloat(e.target.value))}
             className="px-2 py-1 rounded-md border border-slate-200 bg-white font-mono"
           >
-            {[0.3, 0.4, 0.5, 0.6, 0.7].map(t => <option key={t} value={t}>{t.toFixed(1)}</option>)}
+            <option value="default">
+              Model cutoff{threshold === undefined && report ? ` (${report.model_threshold.toFixed(2)})` : ''}
+            </option>
+            {[0.25, 0.3, 0.35, 0.4, 0.45].map(t => <option key={t} value={t}>{t.toFixed(2)}</option>)}
           </select>
         </label>
         {loading && <span className="text-xs text-slate-400">Updating…</span>}
@@ -239,7 +242,7 @@ export default function FairnessPage() {
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
               <h2 className="text-sm font-bold text-slate-900">Model error rates by group</h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                On loans with a known outcome. Fair models catch defaulters and flag good payers at similar rates across groups.
+                On loans with a known outcome that the model never saw in training. Fair models catch defaulters and flag good payers at similar rates across groups.
               </p>
               <div className="h-64 mt-3">
                 <ResponsiveContainer width="100%" height="100%">

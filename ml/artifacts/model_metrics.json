@@ -1,101 +1,103 @@
 {
-  "version": "v1.0.0-rf",
-  "training_sample_size": 7500,
-  "test_sample_size": 2500,
-  "split_methodology": "Temporal Out-of-Time (75/25 chronological)",
-  "target_variable": "Defaulted (90+ DPD delinquency)",
+  "version": "v2.0.0-rf",
+  "training_sample_size": 1395,
+  "test_sample_size": 466,
+  "holdout_default_rate": 0.3219,
+  "holdout_start": "2026-02-17T17:06:20",
+  "split_methodology": "Temporal Out-of-Time (75/25 by disbursal date)",
+  "target_variable": "90+ days past due within 180 days of disbursal",
+  "label_source": "Observed repayments on disbursed loans only",
   "baseline_model": {
     "model_name": "Logistic Regression (Baseline)",
-    "roc_auc": 0.9256,
-    "precision": 0.216,
-    "recall": 0.9714,
-    "f1_score": 0.3534,
-    "brier_score": 0.2128,
+    "threshold": 0.32,
+    "roc_auc": 0.666,
+    "roc_auc_ci_95": [
+      0.6136,
+      0.7175
+    ],
+    "cv_roc_auc": 0.663,
+    "precision": 0.4257,
+    "recall": 0.7067,
+    "false_positive_rate": 0.4525,
+    "f1_score": 0.5313,
+    "brier_score": 0.2039,
     "confusion_matrix": {
-      "true_negatives": 1391,
-      "false_positives": 864,
-      "false_negatives": 7,
-      "true_positives": 238
+      "true_negatives": 173,
+      "false_positives": 143,
+      "false_negatives": 44,
+      "true_positives": 106
     }
   },
   "champion_model": {
-    "model_name": "Random Forest (Production Candidate)",
-    "roc_auc": 0.9144,
-    "precision": 0.2508,
-    "recall": 0.9633,
-    "f1_score": 0.398,
-    "brier_score": 0.2094,
+    "model_name": "Random Forest (Champion)",
+    "threshold": 0.34,
+    "roc_auc": 0.6574,
+    "roc_auc_ci_95": [
+      0.6059,
+      0.7083
+    ],
+    "cv_roc_auc": 0.6447,
+    "precision": 0.4144,
+    "recall": 0.6133,
+    "false_positive_rate": 0.4114,
+    "f1_score": 0.4946,
+    "brier_score": 0.2056,
     "confusion_matrix": {
-      "true_negatives": 1550,
-      "false_positives": 705,
-      "false_negatives": 9,
-      "true_positives": 236
+      "true_negatives": 186,
+      "false_positives": 130,
+      "false_negatives": 58,
+      "true_positives": 92
     }
   },
   "feature_importances": [
     {
       "feature": "credit_score",
-      "importance": 0.3341
+      "importance": 0.3164
     },
     {
       "feature": "debt_to_income_ratio",
-      "importance": 0.1706
+      "importance": 0.2113
     },
     {
       "feature": "loan_to_income_ratio",
-      "importance": 0.1502
-    },
-    {
-      "feature": "estimated_emi_to_income_ratio",
-      "importance": 0.0837
-    },
-    {
-      "feature": "requested_amount",
-      "importance": 0.0702
+      "importance": 0.1614
     },
     {
       "feature": "monthly_income",
-      "importance": 0.0641
+      "importance": 0.1057
     },
     {
-      "feature": "is_salaried",
-      "importance": 0.048
+      "feature": "estimated_emi_to_income_ratio",
+      "importance": 0.0807
+    },
+    {
+      "feature": "requested_amount",
+      "importance": 0.071
     },
     {
       "feature": "requested_tenure_months",
-      "importance": 0.0188
-    },
-    {
-      "feature": "is_gig_worker",
-      "importance": 0.0134
-    },
-    {
-      "feature": "is_self_employed",
-      "importance": 0.0108
-    },
-    {
-      "feature": "is_new_to_credit",
-      "importance": 0.01
-    },
-    {
-      "feature": "channel_organic",
-      "importance": 0.0099
-    },
-    {
-      "feature": "channel_aggregators",
-      "importance": 0.0062
-    },
-    {
-      "feature": "channel_paid_search",
-      "importance": 0.0051
+      "importance": 0.0252
     },
     {
       "feature": "channel_partner_referral",
-      "importance": 0.005
+      "importance": 0.0079
+    },
+    {
+      "feature": "channel_aggregators",
+      "importance": 0.0075
+    },
+    {
+      "feature": "channel_organic",
+      "importance": 0.0073
+    },
+    {
+      "feature": "channel_paid_search",
+      "importance": 0.0055
     }
   ],
   "decision_threshold_tradeoff": {
-    "tradeoff_summary": "In credit risk, False Negatives (granting credit to someone who defaults) are significantly more expensive than False Positives (lost margin on a credit-worthy applicant). Random Forest maximizes Recall (capturing defaults) while maintaining competitive precision.",
-    "recommended_operational_threshold": 0.12
+    "recommended_operational_threshold": 0.34,
+    "low_risk_cutoff": 0.28,
+    "tradeoff_summary": "The cutoff best separates defaulters from good payers on cross-validated training data. Lowering it catches more defaulters but flags more borrowers who would have repaid."
   }
 }
