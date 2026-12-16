@@ -208,7 +208,7 @@ LendLens is built as a modern, decoupled full-stack platform:
 - **State & Data Fetching**: Clean client components with async API utilities (`lib/api.ts`) and zero external UI library bloat.
 
 ### 2. Backend Architecture
-- **Framework**: **FastAPI** (Python 3.10+). It gives asynchronous request handling, blazing performance, and auto-generated Swagger documentation at `/docs`.
+- **Framework**: **FastAPI** (Python 3.10+). It gives asynchronous request handling, blazing performance, and auto-generated Swagger documentation at `/api/docs`.
 - **Validation**: **Pydantic v2** ensures that every number, percentage, and request payload is strictly type-checked.
 - **Security & Safety**:
   - Zero raw SQL execution—protects against SQL injection.
@@ -282,7 +282,7 @@ pip install -r requirements.txt
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 ✨ *Backend API will be live at: [http://localhost:8000](http://localhost:8000)*  
-📑 *Interactive API Docs: [http://localhost:8000/docs](http://localhost:8000/docs)*
+📑 *Interactive API Docs: [http://localhost:8000/api/docs](http://localhost:8000/api/docs)*
 
 ---
 
